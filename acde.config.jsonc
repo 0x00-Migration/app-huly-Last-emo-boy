@@ -9,6 +9,5 @@
   "entry": "/",
   "public": ".huly-build/web",
   "backend": { "entry": "server.mjs", "port": 3000 },
-  "requests": ["new-window"],
   "capabilities": { "open": ["huly"] }
 }
