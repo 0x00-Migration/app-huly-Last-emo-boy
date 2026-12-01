@@ -1,13 +1,17 @@
 // Native database and object storage for the single-user, loopback-only Huly installation.
 import { spawn } from 'node:child_process'
-import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, open, readFile, rename, rm, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { parentBound } from './parent-bound.mjs'
 
-function once(command, args, { env, input = '', signal }) {
+function once(command, args, { env, input = '', signal, passwordFd }) {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    const [executable, argv] = parentBound(command, args, 'TERM')
+    const stdio = ['pipe', 'pipe', 'pipe']
+    if (passwordFd !== undefined) stdio.push(passwordFd)
+    const child = spawn(executable, argv, { env, stdio, detached: true })
     let stdout = '', stderr = ''
     const cancel = () => {
       if (!child.pid) return
@@ -50,17 +54,25 @@ export async function startData({ payloadDir, dataDir, ports, credentials, launc
     try {
       const passwordFile = join(fresh, 'password')
       const newCluster = join(fresh, 'cluster')
-      await writeFile(passwordFile, credentials.postgresPassword + '\n', { mode: 0o600 })
-      await once(bin('initdb'), ['-D', newCluster, '-L', join(pg, 'share'), '-U', 'huly',
-        '--encoding=UTF8', '--locale=C', '--auth=scram-sha-256', '--pwfile=' + passwordFile], {
-        env, signal
-      })
+      // Unlink before writing: even a controller SIGKILL cannot leave a plaintext password in staging.
+      const password = await open(passwordFile, 'wx+', 0o600)
+      try {
+        await unlink(passwordFile)
+        await password.writeFile(credentials.postgresPassword + '\n')
+        await once(bin('initdb'), ['-D', newCluster, '-L', join(pg, 'share'), '-U', 'huly',
+          '--encoding=UTF8', '--locale=C', '--auth=scram-sha-256', '--pwfile=/proc/self/fd/3'], {
+          env, signal, passwordFd: password.fd
+        })
+      } finally { await password.close() }
       await rename(newCluster, cluster)
     } finally { await rm(fresh, { force: true, recursive: true }) }
   }
   const major = (await readFile(join(cluster, 'PG_VERSION'), 'utf8')).trim()
   if (major !== '16') throw new Error(`Huly requires PostgreSQL 16, but this data directory is version ${major}; migrate it before starting.`)
-  await launch('postgres', bin('postgres'), ['-D', cluster, '-h', host, '-p', String(ports.postgres),
+  // Hold the same inode across windows, in postgres itself. A new postmaster waits for the
+  // old one's final checkpoint even when its PID is invisible in the new window's namespace.
+  await launch('postgres', '/usr/bin/flock', ['--no-fork', join(dataDir, 'postgres.lock'),
+    bin('postgres'), '-D', cluster, '-h', host, '-p', String(ports.postgres),
     '-c', 'unix_socket_directories=', '-c', 'shared_buffers=16MB'], { cwd: cluster })
   await launch('minio', join(data, 'minio', 'minio'), ['server', objects, '--address', host + ':' + ports.minio,
     '--console-address', host + ':' + ports.minioConsole], { cwd: dataDir, env: {
