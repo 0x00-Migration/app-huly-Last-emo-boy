@@ -44,6 +44,8 @@ jobs:
           [[ "$revision" =~ ^[a-z0-9][a-z0-9.-]{0,95}$ ]]
           mkdir "$RUNNER_TEMP/payload"
           tar -xzf "$native/$revision.tgz" -C "$RUNNER_TEMP/payload"
+          # On Dopame these extracted service directories live in the app's writable disk cache.
+          sudo chown -R 65534:65534 "$RUNNER_TEMP/payload"
       - name: Provision a real workspace with the two on-site services
         run: |
           compose=(docker compose -p huly-native-site -f tests/acceptance/onsite.compose.yaml)
@@ -52,7 +54,7 @@ jobs:
           sudo install -d -m 700 -o 65534 -g 65534 "$RUNNER_TEMP/profile"
           docker run --rm --user nobody:nogroup --network huly-native-site_default \
             --memory=1g --memory-swap=1g --pids-limit=256 --cgroupns=private \
-            -e HOME=/profile -v "$GITHUB_WORKSPACE:/source:ro" -v "$RUNNER_TEMP/payload:/payload:ro" \
+            -e HOME=/profile -v "$GITHUB_WORKSPACE:/source:ro" -v "$RUNNER_TEMP/payload:/payload" \
             -v "$RUNNER_TEMP/profile:/profile" -w /source \
             debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e \
             /payload/huly/bin/node tests/runtime/resources.mjs /payload /profile
