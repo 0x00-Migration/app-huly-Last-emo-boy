@@ -1,0 +1,42 @@
+{
+  "version": "v0.7.426",
+  "platform": "linux/amd64",
+  "images": {
+    "account": {
+      "repository": "hardcoreeng/account",
+      "digest": "sha256:8c96d08f0a095269fe6d730132facffdd08a21d186fba51f38296fac5aade02d"
+    },
+    "workspace": {
+      "repository": "hardcoreeng/workspace",
+      "digest": "sha256:564ff792c3c5eae330f1baeed02339c0bb9a6795491e2e1e93a27e951f69476e"
+    },
+    "transactor": {
+      "repository": "hardcoreeng/transactor",
+      "digest": "sha256:4a746239ae682213a9fe84e1c0300d263edf1f6727ddcb29aba5f34ec6a9b5e8"
+    },
+    "collaborator": {
+      "repository": "hardcoreeng/collaborator",
+      "digest": "sha256:9575933205e41bcc1d860e49c09e4e3ad5196f7787e9b45cf656ba64a4079ce2"
+    },
+    "front": {
+      "repository": "hardcoreeng/front",
+      "digest": "sha256:9b8f9ea2b5e0849276deace824db87d83c3d9df888f428241748d977e4846ad8"
+    },
+    "fulltext": {
+      "repository": "hardcoreeng/fulltext",
+      "digest": "sha256:33cfeadcd138672bcd7ce3897d6c0ee5382e1970e85a14b64f30d7ecf4d605f7"
+    },
+    "stats": {
+      "repository": "hardcoreeng/stats",
+      "digest": "sha256:0c625f914c9d39d345cc2ca4e737b982aa26cc6e34e8e63c51a442a02da8ef58"
+    },
+    "kvs": {
+      "repository": "hardcoreeng/hulykvs",
+      "digest": "sha256:73f268e2f42ab9c41b805b574d9ab583cfab063e7d7573df450b00ebb895ff7e"
+    },
+    "rekoni": {
+      "repository": "hardcoreeng/rekoni-service",
+      "digest": "sha256:625613fc0e49edcc7da9e51df31913807802c81ba5cf9301bc65e94cfad173b8"
+    }
+  }
+}

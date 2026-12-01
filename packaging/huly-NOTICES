@@ -1,0 +1,16 @@
+Huly Platform v0.7.426 — Copyright Hardcore Engineering Inc. and contributors.
+Eclipse Public License 2.0; matching original source:
+https://github.com/hcengineering/platform/tree/v0.7.426
+
+HulyKVS — Copyright Hardcore Engineering Inc. and contributors.
+The hulykvs server source includes the Eclipse Public License 2.0 notice:
+https://github.com/hcengineering/hulykvs
+The official image source references are recorded in ../provenance.json.
+
+Node.js and the libraries distributed with its executable:
+see LICENSE-node and https://github.com/nodejs/node/tree/v22.19.0.
+Third-party notices accompanying Huly packages remain alongside their files.
+Debian runtime helper copyrights are in rekoni/ and common-licenses/.
+https://sources.debian.org/
+Dopame adaptation: the original self-hosted Huly branding entry is also registered
+for the application origin acde.local in services/front/dist/branding.json.
