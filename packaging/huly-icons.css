@@ -1,0 +1,5 @@
+/* Huly's Icon.svelte leaves the external symbol viewport implicit. */
+svg[class^="svg-"] > use[href*=".svg#"]:only-child:not([width]):not([height]) {
+  width: 100%;
+  height: 100%;
+}
