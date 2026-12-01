@@ -8,7 +8,7 @@ const poll = async (test, timeout, why) => {
   }
 }
 
-export async function exerciseHuly({ app, acdev, expect }) {
+export async function exerciseHuly({ app, acdev, expect, capture }) {
   if (!app) throw new Error('Huly must be opened as a Dopame app')
   const id = Date.now().toString(36)
   const workspace = 'Workspace ' + id
@@ -39,6 +39,8 @@ export async function exerciseHuly({ app, acdev, expect }) {
   await poll(async () => (await firstName.isVisible()) || (await signupLink.isVisible()),
     120_000, 'Huly did not open its upstream account screen')
   if (!await firstName.isVisible()) await signupLink.click()
+  await expect(firstName).toBeVisible()
+  if (capture) await capture(app, 'signup')
   await firstName.fill('Release')
   await app.locator('input[name="family-name"]').fill('Tester')
   await app.locator('input[name="email"]').fill('huly-' + id + '@example.invalid')
@@ -82,6 +84,7 @@ export async function exerciseHuly({ app, acdev, expect }) {
   await app.reload()
   await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible()
   await expect(app.locator('.card-container').filter({ hasText: secondIssue })).toBeVisible()
+  if (capture) await capture(app, 'tracker-board')
   console.log('PASS 2: created a project and two issues, dragged one card and retained its new status')
 
   await app.locator('button[id$="document:string:DocumentApplication"]').click()
@@ -114,6 +117,7 @@ export async function exerciseHuly({ app, acdev, expect }) {
   await expect(editor).toContainText('Reviewed ' + id)
   await other.reload()
   await expect(otherEditor).toContainText('Reviewed ' + id)
+  if (capture) await capture(other, 'collaborative-document')
   console.log('PASS 3: edits propagated both ways between native windows and survived reload')
 
   await app.locator('button[id$="ApplicationLabelChunter"]').click()
@@ -129,6 +133,7 @@ export async function exerciseHuly({ app, acdev, expect }) {
   await other.locator('div.text-editor-view').fill(reply)
   await other.locator('g#Send').click()
   await expect(app.locator('.hulyComponent .activityMessage').filter({ hasText: reply })).toBeVisible()
+  if (capture) await capture(app, 'live-channel')
   console.log('PASS 4: channel message and reply arrived in opposite windows without reload')
 
   await app.locator('#statusbar-search').click()
@@ -141,6 +146,7 @@ export async function exerciseHuly({ app, acdev, expect }) {
     await globalSearch.fill(searchTerm)
     return result.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)
   }, 60_000, 'Global full-text index never found the issue by its description')
+  if (capture) await capture(app, 'full-text-result')
   await result.click()
   await expect(app.locator('#status-editor')).toBeVisible()
   await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible()
