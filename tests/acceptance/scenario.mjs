@@ -102,6 +102,22 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   if (capture) await capture(app, 'tracker-board')
   console.log('PASS 2: created a project and two issues, dragged one card and retained its new status')
 
+  await app.locator('#statusbar-search').click()
+  const globalSearch = app.locator('input.actionsInput')
+  const result = app.locator('.actionsSearchItem').filter({ hasText: issue })
+  // Indexing is asynchronous; refresh the actual Spotlight query, not the page
+  // or an in-memory board filter. A disappeared result is never counted as a pass.
+  await poll(async () => {
+    await globalSearch.fill('')
+    await globalSearch.fill(searchTerm)
+    return result.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)
+  }, 60_000, 'Global full-text index never found the issue by its description')
+  if (capture) await capture(app, 'full-text-result')
+  await result.click()
+  await expect(app.getByPlaceholder('Issue title')).toHaveValue(issue)
+  await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible()
+  console.log('PASS 5: global full-text lookup of a description-only term opened the matching issue')
+
   await app.locator('button[id$="document:string:DocumentApplication"]').click()
   const teamspacesHeader = app.locator('button.hulyNavGroup-header').filter({ hasText: 'Teamspaces' })
   await openNavigator(teamspacesHeader)
@@ -165,20 +181,4 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   await expect(app.locator('.hulyComponent .activityMessage').filter({ hasText: reply })).toBeVisible()
   if (capture) await capture(app, 'live-channel')
   console.log('PASS 4: channel message and reply arrived in opposite windows without reload')
-
-  await app.locator('#statusbar-search').click()
-  const globalSearch = app.locator('input.actionsInput')
-  const result = app.locator('.actionsSearchItem').filter({ hasText: issue })
-  // Indexing is asynchronous; refresh the actual Spotlight query, not the page
-  // or an in-memory board filter. A disappeared result is never counted as a pass.
-  await poll(async () => {
-    await globalSearch.fill('')
-    await globalSearch.fill(searchTerm)
-    return result.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)
-  }, 60_000, 'Global full-text index never found the issue by its description')
-  if (capture) await capture(app, 'full-text-result')
-  await result.click()
-  await expect(app.getByPlaceholder('Issue title')).toHaveValue(issue)
-  await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible()
-  console.log('PASS 5: global full-text lookup of a description-only term opened the matching issue')
 }
