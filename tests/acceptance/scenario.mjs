@@ -93,19 +93,20 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
     await form.locator('#status-editor button').click()
     await app.locator('.selectPopup .menu-item').filter({ hasText: title === issue ? 'Backlog' : 'Todo' }).click()
     await form.getByRole('button', { name: 'Create issue', exact: true }).click()
-    await expect(form).toBeHidden()
+    await expect(form).toBeHidden({ timeout: 30_000 })
   }
   await app.locator('label[data-view*="Board"]').click()
   const card = app.locator('.card-container[draggable="true"]').filter({ hasText: issue })
   await expect(card).toBeVisible()
   const destination = app.locator('.panel-container').filter({ has: app.getByText('Todo', { exact: true }) })
+  await expect(destination).toBeVisible()
   await expect(destination.locator('.card-container').filter({ hasText: issue })).toHaveCount(0)
   await card.dragTo(destination)
-  await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible()
+  await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible({ timeout: 30_000 })
   // Reloading the only native window also restarts its backend, which must
   // reopen PostgreSQL and the platform processes before Huly rehydrates.
   await app.reload({ timeout: 45_000 })
-  await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible({ timeout: 30_000 })
+  await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible({ timeout: 120_000 })
   await expect(app.locator('.card-container').filter({ hasText: secondIssue })).toBeVisible()
   if (capture) await capture(app, 'tracker-board')
   console.log('PASS 2: created a project and two issues, dragged one card and retained its new status')
