@@ -9,6 +9,7 @@ if [[ $# == 0 ]]; then
   bash packaging/data.sh "$stage"
 elif [[ $# == 2 && $1 == --from-stage && -d $2 ]]; then
   stage=$2
+  python3 packaging/huly-branding.py "$stage/huly/services/front/dist"
 else
   echo "Usage: packaging/build.sh [--from-stage DIRECTORY]" >&2
   exit 2
