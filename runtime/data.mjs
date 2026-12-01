@@ -39,9 +39,10 @@ export async function startData({ payloadDir, dataDir, ports, credentials, launc
   const pg = join(data, 'postgres'), bin = (name) => join(pg, 'bin', name)
   const cluster = join(dataDir, 'postgres'), objects = join(dataDir, 'minio')
   const host = '127.0.0.1'
-  const libs = { LD_LIBRARY_PATH: join(pg, 'lib') }
+  // Every PostgreSQL executable/extension carries a relative ELF RUNPATH. Do not let
+  // initdb's child /bin/sh load PostgreSQL's bundled readline instead of the host's.
   // Do not inherit the acdev listen shim, unrelated PG* configuration, or another app's credentials.
-  const env = { PATH: process.env.PATH, LANG: 'C', ...libs }
+  const env = { PATH: process.env.PATH, LANG: 'C' }
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   await mkdir(objects, { recursive: true, mode: 0o700 })
   if (!await exists(join(cluster, 'PG_VERSION'))) {
@@ -60,11 +61,11 @@ export async function startData({ payloadDir, dataDir, ports, credentials, launc
   const major = (await readFile(join(cluster, 'PG_VERSION'), 'utf8')).trim()
   if (major !== '16') throw new Error(`Huly requires PostgreSQL 16, but this data directory is version ${major}; migrate it before starting.`)
   await launch('postgres', bin('postgres'), ['-D', cluster, '-h', host, '-p', String(ports.postgres),
-    '-c', 'unix_socket_directories='], { cwd: cluster, env: libs })
+    '-c', 'unix_socket_directories=', '-c', 'shared_buffers=16MB'], { cwd: cluster })
   await launch('minio', join(data, 'minio', 'minio'), ['server', objects, '--address', host + ':' + ports.minio,
     '--console-address', host + ':' + ports.minioConsole], { cwd: dataDir, env: {
     MINIO_ROOT_USER: credentials.minioAccess, MINIO_ROOT_PASSWORD: credentials.minioSecret,
-    MINIO_BROWSER: 'off', MINIO_UPDATE: 'off'
+    MINIO_BROWSER: 'off', MINIO_UPDATE: 'off', GOMAXPROCS: '2', GOMEMLIMIT: '90MiB'
   } })
   await Promise.all([waitForPort('postgres', ports.postgres), waitForPort('minio', ports.minio)])
   const startup = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
@@ -100,5 +101,8 @@ export async function startData({ payloadDir, dataDir, ports, credentials, launc
   const dbUrl = new URL(`postgresql://huly@${host}:${ports.postgres}/huly`)
   dbUrl.password = credentials.postgresPassword
   const auth = new URLSearchParams({ accessKey: credentials.minioAccess, secretKey: credentials.minioSecret })
-  return { dbUrl: dbUrl.href, storageConfig: `minio|${host}:${ports.minio}?${auth}` }
+  const queryStatus = sql => once(bin('psql'), ['-X', '--no-password', '-v', 'ON_ERROR_STOP=1', '-qAt', '-d', 'huly', '-f', '-'], {
+    env: { ...sqlEnv, PGOPTIONS: '-c default_transaction_read_only=on' }, input: sql, signal
+  })
+  return { dbUrl: dbUrl.href, queryStatus, storageConfig: `minio|${host}:${ports.minio}?${auth}` }
 }

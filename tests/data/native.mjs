@@ -41,7 +41,7 @@ async function stop() {
 }
 const pgBin = join(payloadDir, 'data/postgres/bin/psql')
 function query(sql) {
-  return execFileSync(pgBin, ['-X','-Atc',sql], { encoding: 'utf8', env: { PATH: process.env.PATH, LD_LIBRARY_PATH: join(payloadDir,'data/postgres/lib'),
+  return execFileSync(pgBin, ['-X','-Atc',sql], { encoding: 'utf8', env: { PATH: process.env.PATH,
     PGHOST: '127.0.0.1', PGPORT: String(ports.postgres), PGUSER: 'huly', PGDATABASE: 'huly', PGPASSWORD: credentials.postgresPassword } }).trim()
 }
 // AWS Signature V4 authenticates even when the public internet is unavailable.
@@ -65,6 +65,8 @@ try {
   const start = () => startData({ payloadDir, dataDir, ports, credentials, launch, waitForPort, signal: AbortSignal.timeout(90_000) })
   const config = await start()
   assert.equal(new URL(config.dbUrl).hostname, '127.0.0.1')
+  assert.equal(await config.queryStatus('SHOW shared_buffers;'), '16MB')
+  assert.equal(await config.queryStatus('SHOW transaction_read_only;'), 'on')
   assert.equal(query('SELECT count(*) FROM communication._migrations'), '42')
   assert.equal(query("SELECT octet_length(gen_random_bytes(16))"), '16')
   assert.equal(query("SELECT to_regclass('communication.message_index')"), 'communication.message_index')
