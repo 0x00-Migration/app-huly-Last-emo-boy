@@ -21,4 +21,6 @@ try {
   console.error('Huly native windows:', await acdev.snapshot())
   await app.screenshot({ path: 'huly-failure.png' })
   throw error
+} finally {
+  await acdev.close() // Disconnect the attached driver, leaving the native session running.
 }
