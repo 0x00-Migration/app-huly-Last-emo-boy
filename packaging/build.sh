@@ -13,6 +13,7 @@ else
   echo "Usage: packaging/build.sh [--from-stage DIRECTORY]" >&2
   exit 2
 fi
+node packaging/data-adapter.mjs "$stage"
 bun packaging/build-archive.mjs "$stage"
 acdev check --platform linux
 acdev build
