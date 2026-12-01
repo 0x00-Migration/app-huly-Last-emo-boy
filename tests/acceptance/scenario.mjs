@@ -115,7 +115,17 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   const editor = app.locator('div.textInput div.tiptap')
   await expect(editor).toBeEditable()
   const documentRoute = await route(app)
-  const other = await acdev.open('huly', { timeout: 30_000 })
+  let other
+  if (app.newWindow) other = await app.newWindow()
+  else {
+    const existing = (await acdev.windows()).map(w => w.id)
+    await app.keyboard.press('Control+Shift+n')
+    await poll(async () => {
+      const row = (await acdev.windows()).find(w => w.app === 'huly' && !existing.includes(w.id))
+      if (row) other = acdev.window({ id: row.id })
+      return Boolean(other)
+    }, 30_000, 'New Window did not create a distinct Huly window')
+  }
   const [firstWindow, secondWindow] = await Promise.all([app.info(), other.info()])
   if (firstWindow.id === secondWindow.id) throw new Error('Expected two distinct Dopame windows')
   console.log('Huly windows: ' + firstWindow.id + ' and ' + secondWindow.id)

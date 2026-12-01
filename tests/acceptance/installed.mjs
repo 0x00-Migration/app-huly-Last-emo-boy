@@ -3,6 +3,7 @@
 // be installed via the delivered .acde package, not passed as a dev project.
 import { Acde, expect } from 'acdev/driver'
 import { exerciseHuly } from './scenario.mjs'
+import { GuestWindow, guestExpect } from './guest-window.mjs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -15,9 +16,13 @@ if (evidence) await mkdir(evidence, { recursive: true })
 const capture = evidence && ((window, name) => window.screenshot({ path: join(evidence, name + '.png') }))
 let app
 try {
-  const already = (await acdev.windows()).find(window => window.app === 'huly')
-  app = already ? acdev.window({ id: already.id }) : await acdev.open('huly', { timeout: 120_000 })
-  await exerciseHuly({ acdev, app, expect, capture })
+  if (session === 'vm') {
+    app = await GuestWindow.first(acdev)
+  } else {
+    const already = (await acdev.windows()).find(window => window.app === 'huly')
+    app = already ? acdev.window({ id: already.id }) : await acdev.open('huly', { timeout: 120_000 })
+  }
+  await exerciseHuly({ acdev, app, expect: session === 'vm' ? guestExpect : expect, capture })
 } catch (error) {
   console.error('Huly native windows:', await acdev.snapshot())
   if (app) await app.screenshot({ path: 'huly-failure.png' })
