@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { frontGet } from './front-client.mjs'
 import { exerciseWorkspace } from './workspace-use.mjs'
 import { startStack } from '../../runtime/stack.mjs'
 // Run inside an unprivileged Linux x86_64 container, with the extracted package and its
@@ -35,7 +36,7 @@ process.on('exit', () => console.info('Huly cgroup per-phase peaks', JSON.string
 const marker = randomUUID().slice(0,8), email = marker + '@example.invalid', password = randomUUID()
 const c = new AbortController()
 process.on('SIGTERM', () => c.abort())
-const stack = await startStack({payloadDir, dataDir,
+const stack = await startStack({payloadDir, dataDir, activateFront:true,
   publicOrigin:'http://acde.local', redpandaBrokers:process.env.HULY_REDPANDA_BROKERS ?? 'redpanda:9092', elasticsearchUrl:process.env.HULY_ELASTICSEARCH_URL ?? 'http://elasticsearch:9200',
   signal:c.signal, onFailure:e=>c.abort(e)})
 async function rpc(method,params,token) {
@@ -46,6 +47,11 @@ async function rpc(method,params,token) {
  return body.result
 }
 try {
+ phase='front-open'
+ const page = await frontGet(stack,'/')
+ assert.equal(page.status,200); assert.match(page.body.toString(), /<script/)
+ const config = await frontGet(stack,'/config.json')
+ assert.equal(config.status,200); assert.equal(JSON.parse(config.body).ACCOUNTS_URL,'http://acde.local/_accounts')
  phase='provision'
  const account=await rpc('signUp',{email,password,firstName:'Model',lastName:'Tester'})
  assert.ok(account.account && account.token)

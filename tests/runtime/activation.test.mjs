@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createConnection } from 'node:net'
+import { createConnection, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -42,6 +42,24 @@ test('two queued clients reach one real process, and a retired process is replac
   assert.equal(children.length, 2)
   assert.notEqual(children[0].pid, children[1].pid)
   assert.equal(signal.aborted, false)
+})
+
+test('an open desktop front stream stays connected past the idle deadline', { timeout:12000 }, async t => {
+  const controller = new AbortController(), signal = controller.signal
+  const ports = await allocatePorts(['stats','rekoni','collaborator','fulltext','front'], signal)
+  const real = createServer(peer => peer.on('error', () => {}).pipe(peer))
+  real.listen(ports.front, '127.0.0.1'); await once(real, 'listening')
+  const demand = demandProcesses(async () => {}, async () => {})
+  const activation = await activationSockets({ports, signal, demand, activateFront:true, fail:e => controller.abort(e)})
+  const stream = createConnection(activation.serviceSockets.front)
+  t.after(async () => { stream.destroy(); controller.abort(); await activation.stop(); real.close() })
+  for (const [wait, packet] of [[0,'first bytes'],[5500,'remaining bytes']]) {
+    await delay(wait)
+    const reply = once(stream,'data',{signal:AbortSignal.timeout(2000)})
+    stream.write(packet)
+    assert.equal((await reply)[0].toString(),packet)
+    assert.equal(demand.active('front'),true)
+  }
 })
 
 if (process.platform === 'linux') test('Linux kills the managed service if just its supervisor is killed', async t => {

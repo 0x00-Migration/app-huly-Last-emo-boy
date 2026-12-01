@@ -4,16 +4,20 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { request } from 'node:http'
+import { frontGet, waitForFrontIdle } from './front-client.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 async function client(url, signal) {
   const socket = new WebSocket(url)
   socket.binaryType = 'arraybuffer'
   await once(socket, 'open', { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) })
-  let sequence = 0
+  let sequence = 0, pong
   const pending = new Map()
   socket.onmessage = event => {
-    const frame = JSON.parse(typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString())
+    const message = typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString()
+    if (message === 'ping') return socket.send('ping')
+    if (message === 'pong!') { pong?.(); return }
+    const frame = JSON.parse(message)
     for (const r of Array.isArray(frame) ? frame : [frame]) {
       const item = pending.get(r.id)
       if (!item) continue
@@ -35,7 +39,14 @@ async function client(url, signal) {
       socket.send(JSON.stringify({id, method, params, ...(id === -1 ? {binary:false, compression:false} : {})}))
     })
   }
-  return { call, close:() => socket.close() }
+  function ping() {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('No Huly pong')), 10000)
+      pong = () => { clearTimeout(timer); pong = undefined; resolve() }
+      socket.send('ping')
+    })
+  }
+  return { call, ping, close:() => socket.close() }
 }
 
 function collaborator(socketPath, document, token, method, payload, signal) {
@@ -60,7 +71,7 @@ function collaborator(socketPath, document, token, method, payload, signal) {
 }
 
 export async function exerciseWorkspace({stack, login, selected, signal, setPhase}) {
-  const { call, close } = await client(stack.services.transactor.replace(/^http/,'ws') + '/' + selected.token + '?sessionId=' + randomUUID(), signal)
+  const { call, ping, close } = await client(stack.services.transactor.replace(/^http/,'ws') + '/' + selected.token + '?sessionId=' + randomUUID(), signal)
   try {
     assert.equal(await call('hello',[]), 'hello')
     const data = await call('loadModel',[0]), model = data.transactions ?? data
@@ -101,6 +112,14 @@ export async function exerciseWorkspace({stack, login, selected, signal, setPhas
     assert.ok(content.description)
     const read = await rpc('getContent',{source:content.description})
     assert.equal(JSON.parse(read.content.description).content[0].content[0].text, passage)
+    // The first front process is idle by now. A fresh process must accept the same
+    // authenticated workspace token, stream the stored blob, and serve an SPA route.
+    const blob = await frontGet(stack, '/files?file='+encodeURIComponent(content.description), {authorization:'Bearer '+selected.token})
+    assert.equal(blob.status,200); assert.ok(blob.body.includes(Buffer.from(passage)))
+    const range = await frontGet(stack, '/files?file='+encodeURIComponent(content.description), {authorization:'Bearer '+selected.token,range:'bytes=0-9'})
+    assert.equal(range.status,206); assert.deepEqual(range.body,blob.body.subarray(0,10))
+    const spa = await frontGet(stack,'/workbench/'+selected.workspace)
+    assert.equal(spa.status,200); assert.match(spa.body.toString(), /<script/)
     const deadline = Date.now() + 120000
     for (;;) {
       const result = await call('searchFulltext',[{query:term,classes:[issueClass]},{limit:25}])
@@ -108,6 +127,20 @@ export async function exerciseWorkspace({stack, login, selected, signal, setPhas
       if (Date.now() > deadline) throw Error('Huly search did not return issue '+identifier+'-1')
       await sleep(1200,undefined,{signal})
     }
+    async function verifyEdit(label) {
+      const priority = label === 'file-open' ? 2 : 3, start = performance.now()
+      await ping()
+      const pingMs = Math.round(performance.now() - start), write = performance.now()
+      await call('tx',[{_id:id(),_class:'core:class:TxUpdateDoc',space:'core:space:Tx',objectClass:issueClass,
+        objectSpace:project,objectId:issue,modifiedOn:Date.now(),modifiedBy:login.socialId,operations:{priority}}])
+      const ackMs = Math.round(performance.now() - write)
+      assert.equal((await find(issueClass,{_id:issue})).priority, priority)
+      console.log('Authenticated workbench',label, 'ping',pingMs,'ms, issue update ACK',ackMs,'ms')
+    }
+    await verifyEdit('file-open')
+    await waitForFrontIdle(stack,signal)
+    setPhase('workbench-idle-front')
+    await verifyEdit('front-asleep')
     console.log('Collaborator stored/read issue markup; Huly search returned', identifier+'-1', 'by its unique text.')
   } finally { close() }
 }

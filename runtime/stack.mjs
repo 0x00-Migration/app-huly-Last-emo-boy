@@ -73,9 +73,12 @@ export async function startStack(options) {
       if (ports[name]) await waitForPort(name, ports[name])
     }
     const demand = demandProcesses(begin, group.retire)
-    sockets = await activationSockets({ ports, demand, signal, fail })
+    sockets = await activationSockets({ ports, demand, signal, fail, activateFront: options.activateFront })
     preload = await writeLoopbackPreload(dataDir, { ...network.routes, ...sockets.routes })
-    for (const name of ['kvs', 'pulse', 'account', 'transactor', 'front']) await begin(name)
+    for (const name of ['kvs', 'pulse', 'account', 'transactor']) await begin(name)
+    // API callers historically connect directly to services.front. The desktop gateway
+    // opts into the socket transport so only its stateless front can sleep between requests.
+    if (!options.activateFront) await begin('front')
     watchWorkspaces({ observe, demand, signal }).catch(error => {
       if (!signal.aborted) fail(new Error('Huly workspace state monitor: ' + error.message))
     })

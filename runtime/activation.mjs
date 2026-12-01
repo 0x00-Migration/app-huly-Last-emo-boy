@@ -23,7 +23,7 @@ export function demandProcesses(begin, retire) {
 // Accept the unmodified HTTP/WebSocket stream while the corresponding real server starts.
 // Fulltext stays up to consume queue events. Collaborator's official maxDebounce is 60s.
 const idleMs = { stats: 10000, rekoni: 10000, collaborator: 65000, fulltext: null }
-export async function activationSockets({ ports, demand, signal, fail }) {
+export async function activationSockets({ ports, demand, signal, fail, activateFront = false }) {
   const dir = await mkdtemp(join(tmpdir(), 'huly-app-'))
   const serviceSockets = {}, routes = {}, servers = [], peers = new Set(), timers = new Set()
   let stopping
@@ -40,7 +40,7 @@ export async function activationSockets({ ports, demand, signal, fail }) {
   }
   signal.addEventListener('abort', stop, { once: true })
   try {
-    for (const [name, idleTime] of Object.entries(idleMs)) {
+    for (const [name, idleTime] of Object.entries(activateFront ? { ...idleMs, front: 5000 } : idleMs)) {
       signal.throwIfAborted()
       let count = 0, idle
       const path = join(dir, name + '.sock')
