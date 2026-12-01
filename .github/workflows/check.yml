@@ -44,11 +44,12 @@ jobs:
         run: node --test tests/payload/*.test.mjs tests/gateway/*.test.mjs tests/runtime/*.test.mjs
       - name: Ship native Huly services and build the Dopame package
         run: bun run package:linux
-      - name: Verify native databases from the packaged artifact
+      - name: Verify native Huly services and databases from the packaged artifact
         run: |
           DATA=$(mktemp -d)
           trap 'rm -rf "$DATA"' EXIT
           PAYLOAD=$(node --input-type=module -e 'import { unpackPackagedPayload } from "./runtime/payload.mjs"; console.log(await unpackPackagedPayload(".acde/web/huly-native", process.argv[1]))' "$DATA")
+          "$PAYLOAD/huly/bin/node" packaging/huly-smoke.mjs "$PAYLOAD"
           node tests/data/native.mjs "$PAYLOAD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
