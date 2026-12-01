@@ -4,9 +4,10 @@
 import { Acde, expect } from 'acdev/driver'
 import { exerciseHuly } from './scenario.mjs'
 
-const pid = Number(process.argv[2])
-if (!Number.isSafeInteger(pid) || pid < 1) throw new Error('Usage: bun installed.mjs <acdev desktop session PID>')
-const acdev = await Acde.attach({ session: pid })
+const session = process.argv[2] === 'vm' ? 'vm' : Number(process.argv[2])
+if (session !== 'vm' && (!Number.isSafeInteger(session) || session < 1))
+  throw new Error('Usage: bun installed.mjs <desktop session PID|vm>')
+const acdev = await Acde.attach({ session })
 const already = (await acdev.windows()).find(window => window.app === 'huly')
 const app = already ? acdev.window({ id: already.id }) : await acdev.open('huly')
 try {
