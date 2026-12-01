@@ -51,6 +51,7 @@ jobs:
           PAYLOAD=$(node --input-type=module -e 'import { unpackPackagedPayload } from "./runtime/payload.mjs"; console.log(await unpackPackagedPayload(".acde/web/huly-native", process.argv[1]))' "$DATA")
           "$PAYLOAD/huly/bin/node" packaging/huly-smoke.mjs "$PAYLOAD"
           node tests/data/native.mjs "$PAYLOAD"
+          node tests/data/takeover.mjs "$PAYLOAD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ github.sha }}
