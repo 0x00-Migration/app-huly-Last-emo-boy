@@ -1,0 +1,148 @@
+// Run on Linux x86_64 with the Dopame app package and the site's search/queue.
+// The selectors correspond to Huly v0.7.426's own tests/sanity page objects.
+const poll = async (test, timeout, why) => {
+  const deadline = Date.now() + timeout
+  while (!await test()) {
+    if (Date.now() >= deadline) throw new Error(why)
+    await new Promise(resolve => setTimeout(resolve, 300))
+  }
+}
+
+export async function exerciseHuly({ app, acdev, expect }) {
+  if (!app) throw new Error('Huly must be opened as a Dopame app')
+  const id = Date.now().toString(36)
+  const workspace = 'Workspace ' + id
+  const project = 'Release ' + id
+  const issue = 'Ship installer ' + id
+  const secondIssue = 'Review installer ' + id
+  // This token is ONLY in the issue's description, not its title or URL.
+  const searchTerm = 'moonstone' + id
+  const doc = 'Shipping notes ' + id
+  const teamspace = 'Editorial ' + id
+  const message = 'Testing the release in ' + id
+  const tracker = app.locator('button[id$="TrackerApplication"]')
+
+  // Navigate using Huly's real routes, without seeding login cookies or state.
+  const go = (window, relative) =>
+    window.evaluate('location.assign(' + JSON.stringify(relative) + '); true')
+  const route = (window) => window.evaluate('location.pathname + location.search + location.hash')
+  const selectSpace = async (form, name) => {
+    await form.locator('button[id="space.selector"]').click()
+    await app.locator('div.selectPopup input').fill(name)
+    await app.locator('div.selectPopup .list-item').filter({ hasText: name }).click()
+  }
+
+  // Wait on the normal app entry, not a direct login URL: the first launch
+  // must itself move from service startup to the upstream Huly UI.
+  const firstName = app.locator('input[name="given-name"]')
+  const signupLink = app.getByRole('link', { name: 'Sign Up', exact: true })
+  await poll(async () => (await firstName.isVisible()) || (await signupLink.isVisible()),
+    120_000, 'Huly did not open its upstream account screen')
+  if (!await firstName.isVisible()) await signupLink.click()
+  await firstName.fill('Release')
+  await app.locator('input[name="family-name"]').fill('Tester')
+  await app.locator('input[name="email"]').fill('huly-' + id + '@example.invalid')
+  const passwords = app.locator('input[type="password"]')
+  await expect(passwords).toHaveCount(2)
+  await passwords.nth(0).fill('Test-' + id + '-P9!')
+  await passwords.nth(1).fill('Test-' + id + '-P9!')
+  await app.getByRole('button', { name: 'Sign Up', exact: true }).click()
+  await expect(app.getByRole('button', { name: 'Create workspace' })).toBeVisible()
+  await app.locator('input[type="text"]').first().fill(workspace)
+  await app.locator('div.form-row.send button').click()
+  await expect(tracker).toBeVisible({ timeout: 120_000 })
+  console.log('PASS 1: signed up and entered a freshly provisioned workspace')
+
+  await tracker.click()
+  await app.locator('.hulyNavGroup-header').filter({ hasText: 'Projects' }).first().hover()
+  await app.locator('#tree-projects').click()
+  await app.locator('#project-title input').fill(project)
+  await app.locator('form[id="tracker:string:NewProject"] button[type="submit"]').click()
+  await expect(app.locator('.hulyNavGroup-header').filter({ hasText: project })).toBeVisible()
+  await app.getByRole('link', { name: 'All issues', exact: true }).click()
+  await app.locator('label[data-id="tab-all"]').click()
+  for (const [title, description] of [[issue, searchTerm], [secondIssue, 'Check the release notes']]) {
+    await app.locator('#tracker-string-NewIssue').click()
+    const form = app.locator('form[id="tracker:string:NewIssue"]')
+    await selectSpace(form, project)
+    await form.locator('input[type="text"]').fill(title)
+    await form.locator('div.tiptap').fill(description)
+    await form.getByRole('button', { name: 'Create issue', exact: true }).click()
+    await expect(form).toBeHidden()
+  }
+  await app.locator('label[data-view*="Board"]').click()
+  const card = app.locator('.card-container[draggable="true"]').filter({ hasText: issue })
+  const column = (name) => app.locator('.panel-container').filter({ has: app.getByText(name, { exact: true }) })
+  await expect(card).toBeVisible()
+  const destination = (await column('In Progress').locator('.card-container').filter({ hasText: issue }).count())
+    ? column('Done') : column('In Progress')
+  await expect(destination.locator('.card-container').filter({ hasText: issue })).toHaveCount(0)
+  await card.dragTo(destination)
+  await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible()
+  await app.reload()
+  await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible()
+  await expect(app.locator('.card-container').filter({ hasText: secondIssue })).toBeVisible()
+  console.log('PASS 2: created a project and two issues, dragged one card and retained its new status')
+
+  await app.locator('button[id$="document:string:DocumentApplication"]').click()
+  await app.locator('button.hulyNavGroup-header').filter({ hasText: 'Teamspaces' }).hover()
+  await app.locator('#tree-teamspaces').click()
+  const newSpace = app.locator('form[id="document:string:NewTeamspace"]')
+  await newSpace.locator('#teamspace-title input').fill(teamspace)
+  await newSpace.locator('button[type="submit"]').click()
+  await app.locator('div[data-float="navigator"] #document-string-CreateDocument').click()
+  const newDoc = app.locator('form[id="document:string:CreateDocument"]')
+  await newDoc.locator('input').fill(doc)
+  await selectSpace(newDoc, teamspace)
+  await newDoc.locator('button[type="submit"]').click()
+  await app.locator('button.hulyNavItem-container').filter({ hasText: doc }).click()
+  const editor = app.locator('div.textInput div.tiptap')
+  await expect(editor).toBeEditable()
+  const documentRoute = await route(app)
+  const other = await acdev.open('huly')
+  if ((await other.info()).id === (await app.info()).id) throw new Error('Expected two distinct Dopame windows')
+  await go(other, documentRoute)
+  const otherEditor = other.locator('div.textInput div.tiptap')
+  await expect(otherEditor).toBeEditable()
+  await editor.click()
+  await app.keyboard.type('First draft ' + id)
+  await expect(otherEditor).toContainText('First draft ' + id)
+  await otherEditor.click()
+  await other.keyboard.press('Control+End')
+  await other.keyboard.type(' Reviewed ' + id)
+  await expect(editor).toContainText('First draft ' + id)
+  await expect(editor).toContainText('Reviewed ' + id)
+  await other.reload()
+  await expect(otherEditor).toContainText('Reviewed ' + id)
+  console.log('PASS 3: edits propagated both ways between native windows and survived reload')
+
+  await app.locator('button[id$="ApplicationLabelChunter"]').click()
+  await app.locator('div.antiPanel-navigator').getByRole('button', { name: 'general', exact: true }).click()
+  const chatInput = app.locator('div.text-editor-view')
+  await expect(chatInput).toBeEditable()
+  await go(other, await route(app))
+  await expect(other.locator('div.text-editor-view')).toBeEditable()
+  await chatInput.fill(message)
+  await app.locator('g#Send').click()
+  await expect(other.locator('.hulyComponent .activityMessage').filter({ hasText: message })).toBeVisible()
+  const reply = 'Acknowledged ' + id
+  await other.locator('div.text-editor-view').fill(reply)
+  await other.locator('g#Send').click()
+  await expect(app.locator('.hulyComponent .activityMessage').filter({ hasText: reply })).toBeVisible()
+  console.log('PASS 4: channel message and reply arrived in opposite windows without reload')
+
+  await app.locator('#statusbar-search').click()
+  const globalSearch = app.locator('input.actionsInput')
+  const result = app.locator('.actionsSearchItem').filter({ hasText: issue })
+  // Indexing is asynchronous; refresh the actual Spotlight query, not the page
+  // or an in-memory board filter. A disappeared result is never counted as a pass.
+  await poll(async () => {
+    await globalSearch.fill('')
+    await globalSearch.fill(searchTerm)
+    return result.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)
+  }, 60_000, 'Global full-text index never found the issue by its description')
+  await result.click()
+  await expect(app.locator('#status-editor')).toBeVisible()
+  await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible()
+  console.log('PASS 5: global full-text lookup of a description-only term opened the matching issue')
+}
