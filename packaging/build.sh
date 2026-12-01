@@ -16,7 +16,7 @@ else
 fi
 node packaging/data-adapter.mjs "$stage"
 node packaging/fulltext-offset.mjs "$stage"
-bun packaging/build-archive.mjs "$stage"
+node packaging/build-archive.mjs "$stage"
 node packaging/build-web.mjs "$stage"
 acdev check --platform linux
 acdev build
