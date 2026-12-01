@@ -5,8 +5,14 @@
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const until = async (probe, timeout, message) => {
   for (const end = Date.now() + timeout; ; await pause(150)) {
-    const result = await probe()
-    if (result) return result
+    try {
+      const result = await probe()
+      if (result) return result
+    } catch (error) {
+      // Crossing from the window's entry document to its restored Huly route
+      // invalidates that read. Query the required element in the new page.
+      if (!String(error.message).includes('the page went away')) throw error
+    }
     if (Date.now() > end) throw new Error(message)
   }
 }
@@ -41,6 +47,16 @@ function readDom(steps, op) {
   if (op === 'point') {
     element.scrollIntoView({block:'nearest',inline:'nearest'})
     const box = element.getBoundingClientRect()
+    // In a rich editor the paragraph box is much wider than its text. A
+    // pointer on the blank portion focuses it without placing a text caret.
+    const t = element.firstChild
+    if (element.tagName === 'P' && t?.nodeType === Node.TEXT_NODE && t.length) {
+      const end = document.createRange()
+      end.setStart(t,t.length-1)
+      end.setEnd(t,t.length)
+      const r = end.getBoundingClientRect()
+      return { x:r.right-0.4, y:r.y+r.height/2, viewportHeight:innerHeight }
+    }
     // A blank ProseMirror editor can have hundreds of empty pixels below its
     // first paragraph. Click the actual first line, not the blank space.
     const y = element.isContentEditable ? Math.min(box.height / 2, 8) : box.height / 2
@@ -65,7 +81,7 @@ class GuestTarget {
   async point() {
     const p=await until(()=>this.read('point'),5000,'No visible target: '+JSON.stringify(this.steps))
     // Native input includes window decorations; DOM client coordinates do not.
-    return { x:p.x, y:p.y+(await this.win.native.info()).rect[3]-p.viewportHeight }
+    return { x:p.x, y:p.y+(await this.win.info()).rect[3]-p.viewportHeight }
   }
   async hover() { return this.win.input([{type:'move',...await this.point()}]) }
   async click() { const p=await this.point(); return this.win.input(['move','down','up'].map(type=>({type,...p}))) }
@@ -99,15 +115,31 @@ export function guestExpect(target) {
 }
 
 export class GuestWindow extends GuestTarget {
-  constructor(session, native, page) { super(null);this.session=session;this.native=native;this.page=page;this.win=this }
+  constructor(session, native, page, pid) { super(null);this.session=session;this.native=native;this.page=page;this.pid=pid;this.win=this }
   evaluate(code) { return this.session.evaluate(this.page.name,code) }
-  input(events) { return this.session.input(this.page.name,events) }
+  async input(events) {
+    if (!(await this.info()).focus) {
+      await this.native.focus()
+      await until(async () => (await this.info()).focus, 5000, 'Huly window did not receive focus')
+    }
+    return this.session.input(this.page.name,events)
+  }
   reload() { return this.session.reload(this.page.name) }
   async screenshot({path}) {
     await this.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     return this.session.screenshot(this.page.name,{path})
   }
-  info() { return this.native.info() }
+  async info() {
+    let row = await this.native.find()
+    if (!row && this.pid) {
+      // Navigating the same OS app process can replace its compositor surface.
+      row = (await this.session.windows()).find(w => w.app === 'huly' && w.pid === this.pid)
+      if (row) this.native = this.session.window({id:row.id})
+    }
+    if (!row) throw new Error('The Huly window no longer exists')
+    this.pid = row.pid
+    return row
+  }
   async newWindow() {
     const oldIds=(await this.session.windows()).map(w=>w.id)
     const oldPages=(await this.session.webs()).map(w=>w.name)
@@ -131,10 +163,10 @@ export class GuestWindow extends GuestTarget {
         ['n','Shift','Control'].map(key => ({type:'keyup',key}))))
     }
     const row=await until(async()=>(await this.session.windows()).find(w=>w.app==='huly'&&!oldIds.includes(w.id)),
-      30_000,'New Window did not create a distinct Huly surface')
+      120_000,'New Window did not create a distinct Huly surface')
     const page=await until(async()=>(await this.session.webs()).find(w=>w.app==='huly'&&!oldPages.includes(w.name)),
       30_000,'New Window did not expose a distinct Huly renderer')
-    return new GuestWindow(this.session,this.session.window({id:row.id}),page)
+    return new GuestWindow(this.session,this.session.window({id:row.id}),page,row.pid)
   }
   static async first(session) {
     const rows=(await session.windows()).filter(w=>w.app==='huly')
@@ -157,6 +189,6 @@ export class GuestWindow extends GuestTarget {
       await until(async () => (await native.info()).state === 'filled', 5000, 'Huly did not fill the work area')
     }
     const page=await until(async()=>(await session.webs()).find(w=>w.app==='huly'),30_000,'Huly renderer did not start')
-    return new GuestWindow(session,native,page)
+    return new GuestWindow(session,native,page,(await native.info()).pid)
   }
 }

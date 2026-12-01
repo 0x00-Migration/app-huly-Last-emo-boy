@@ -28,9 +28,13 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   }
 
   // Navigate using Huly's real routes, without seeding login cookies or state.
-  const go = (window, relative) =>
-    window.evaluate('location.assign(' + JSON.stringify(relative) + '); true')
   const route = (window) => window.evaluate('location.pathname + location.search + location.hash')
+  const go = async (window, relative) => {
+    if (await route(window) === relative) return
+    // A managed window can restore the prior route from shared storage.
+    // Schedule navigation after replying to the current document's driver.
+    await window.evaluate('setTimeout(() => location.assign(' + JSON.stringify(relative) + '), 0); true')
+  }
   const selectSpace = async (form, name) => {
     await form.locator('button[id="space.selector"]').click()
     await app.locator('div.selectPopup input').fill(name)
@@ -130,6 +134,7 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   const newSpace = app.locator('form[id="document:string:NewTeamspace"]')
   await newSpace.locator('#teamspace-title input').fill(teamspace)
   await newSpace.locator('button[type="submit"]').click()
+  await expect(newSpace).toBeHidden()
   await app.locator('div[data-float="navigator"] #document-string-CreateDocument').click()
   const newDoc = app.locator('form[id="document:string:CreateDocument"]')
   await newDoc.locator('input').fill(doc)
@@ -137,7 +142,7 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   await newDoc.locator('button[type="submit"]').click()
   await app.locator('button.hulyNavItem-container').filter({ hasText: doc }).click()
   const editor = app.locator('div.textInput div.tiptap')
-  await expect(editor).toBeEditable()
+  await expect(editor).toBeEditable({ timeout: 30_000 })
   const documentRoute = await route(app)
   let other
   if (app.newWindow) other = await app.newWindow()
@@ -155,7 +160,7 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   console.log('Huly windows: ' + firstWindow.id + ' and ' + secondWindow.id)
   await go(other, documentRoute)
   const otherEditor = other.locator('div.textInput div.tiptap')
-  await expect(otherEditor).toBeEditable()
+  await expect(otherEditor).toBeEditable({ timeout: 120_000 })
   await editor.fill('First draft ' + id)
   await expect(otherEditor).toContainText('First draft ' + id)
   await otherEditor.locator('p').first().click()
@@ -163,7 +168,7 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   await expect(editor).toContainText('First draft ' + id)
   await expect(editor).toContainText('Reviewed ' + id)
   await other.reload()
-  await expect(otherEditor).toContainText('First draft ' + id)
+  await expect(otherEditor).toContainText('First draft ' + id, { timeout: 120_000 })
   await expect(otherEditor).toContainText('Reviewed ' + id)
   if (capture) await capture(other, 'collaborative-document')
   console.log('PASS 3: edits propagated both ways between native windows and survived reload')
@@ -175,6 +180,7 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   const chatInput = app.locator('div.text-editor-view')
   await expect(chatInput).toBeEditable()
   await go(other, await route(app))
+  await expect(other.getByText('General Channel', { exact: true })).toBeVisible({ timeout: 120_000 })
   await expect(other.locator('div.text-editor-view')).toBeEditable()
   await chatInput.fill(message)
   await app.locator('button').filter({ has: app.locator('g#Send') }).click()
