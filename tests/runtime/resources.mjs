@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { exerciseWorkspace } from './workspace-use.mjs'
 import { startStack } from '../../runtime/stack.mjs'
 // Run inside an unprivileged Linux x86_64 container, with the extracted package and its
 // profile on disk. The two command-line paths are the payload root and a disposable data root.
@@ -70,30 +71,7 @@ try {
  assert.equal(selected.workspace,workspace.workspace)
  assert.equal(selected.endpoint,'ws://acde.local/_transactor')
  console.log('Authenticated account re-login and selectWorkspace succeeded')
- const sock=new WebSocket(stack.services.transactor.replace(/^http/,'ws')+'/'+selected.token+'?sessionId='+randomUUID())
- sock.binaryType='arraybuffer'
- let complete=false,timer
- try {
-   await new Promise((resolve,reject)=>{
-     timer=setTimeout(()=>reject(Error('no model after transactor handshake')),45000)
-     sock.onopen=()=>sock.send(JSON.stringify({id:-1,method:'hello',params:[],binary:false,compression:false}))
-     sock.onerror=()=>reject(Error('transactor ws error'))
-     sock.onclose=()=>{if(!complete)reject(Error('transactor closed before serving model'))}
-     sock.onmessage=event=>{
-       try {
-         const reply=JSON.parse(typeof event.data==='string'?event.data:new TextDecoder().decode(event.data))
-         if (reply.error) throw Error('transactor rpc error: '+JSON.stringify(reply.error))
-         if (reply.id===-1 && reply.result==='hello') sock.send(JSON.stringify({id:1,method:'loadModel',params:[0]}))
-         if (reply.id===1) {
-           const txs=Array.isArray(reply.result)?reply.result:reply.result?.transactions
-           assert.ok(txs?.length>0,'expected real upstream Huly model transactions, got '+Object.keys(reply).join(','))
-           console.log('Authenticated transactor returned',txs.length,'model transactions')
-           complete=true;resolve()
-         }
-       } catch(error){reject(error)}
-     }
-   })
- }finally{clearTimeout(timer);sock.close()}
+ await exerciseWorkspace({stack, login, selected, signal:c.signal, setPhase:p => {phase = p}})
  await sample()
 }finally{phase='stop';await stack.stop();clearInterval(sampler)}
 const finalEvents=counters(await cgroup('memory.events'))
