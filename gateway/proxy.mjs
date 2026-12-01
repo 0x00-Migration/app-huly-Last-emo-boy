@@ -115,7 +115,20 @@ export function createGateway(getState, origin, booted) {
     // A navigation in the only Dopame window may tear down its backend. Keep the
     // original document request alive; the first page delivered is Huly itself.
     if (getState().phase === 'starting' && isDocument(req)) await booted
-    if (!res.destroyed) streamHttp(req, res, getState(), publicOrigin)
+    if (res.destroyed) return
+    const state = getState()
+    const bootstrap = state.phase === 'ready' && state.bootstrap?.(req, state, publicOrigin, state.signal)
+    if (!bootstrap) return streamHttp(req, res, state, publicOrigin)
+    try {
+      const { status, type, body } = await bootstrap
+      if (res.destroyed) return
+      res.writeHead(status, { 'content-type': type, 'content-length': body.length, 'cache-control': 'public, no-store, no-cache, must-revalidate, max-age=0' })
+      res.end(req.method === 'HEAD' ? undefined : body)
+    } catch {
+      if (res.destroyed) return
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+      res.end('The local Huly front service could not supply its configuration.')
+    }
   })
   server.on('upgrade', (req, socket, head) => upgradeHttp(req, socket, head, getState(), publicOrigin))
   return server

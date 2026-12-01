@@ -1,4 +1,6 @@
 import { createGateway } from './gateway/proxy.mjs'
+import { readBootstrap } from './gateway/bootstrap.mjs'
+import { join } from 'node:path'
 import { ensurePayload } from './runtime/payload.mjs'
 import { applicationPaths } from './runtime/paths.mjs'
 import { sharedGateway } from './runtime/shared-gateway.mjs'
@@ -24,9 +26,10 @@ function workspace({ dataDir, cacheDir }) {
       boot = (async () => {
         const payloadDir = await ensurePayload({ dataDir: cacheDir })
         lifetime.signal.throwIfAborted()
+        const bootstrap = await readBootstrap(join(payloadDir, 'huly', 'services', 'front', 'dist'))
         state.message = 'Starting PostgreSQL, object storage and the Huly workspace services.'
         liveStack = await startStack({ dataDir, payloadDir, publicOrigin, activateFront: true, signal: lifetime.signal, onFailure: failed })
-        if (state.phase !== 'failed') state = { phase: 'ready', services: liveStack.services, serviceSockets: liveStack.serviceSockets }
+        if (state.phase !== 'failed') state = { phase: 'ready', services: liveStack.services, serviceSockets: liveStack.serviceSockets, bootstrap, signal: lifetime.signal }
       })().catch(failed).finally(ready.resolve)
     },
     async stop() {
