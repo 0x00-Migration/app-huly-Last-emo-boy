@@ -45,7 +45,7 @@ function streamHttp(req, res, state, publicOrigin) {
   if (state.phase !== 'ready') {
     const waiting = state.phase === 'starting'
     const page = (req.headers.accept ?? '').includes('text/html') || req.url === '/'
-    res.writeHead(503, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json',
+    res.writeHead(page && waiting ? 200 : 503, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json',
       'cache-control': 'no-store', ...(waiting ? { 'retry-after': '3' } : {}) })
     return res.end(page ? startupPage(state) : JSON.stringify({ status: state.phase, message: state.message }))
   }
@@ -95,10 +95,11 @@ function startupPage(state) {
   const waiting = state.phase === 'starting'
   const message = String(state.message).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-${waiting ? '<meta http-equiv="refresh" content="3">' : ''}<title>Huly</title>
+<title>Huly</title>
 <style>:root{color-scheme:light dark}body{margin:0;padding:clamp(24px,8vw,96px);font:16px/1.55 system-ui,sans-serif}main{max-width:38rem}small{color:#82757b}h1{font-size:30px;letter-spacing:-.03em}p{overflow-wrap:anywhere}</style>
 <main><small>Huly · Dopame</small><h1>${waiting ? 'Starting your workspace' : 'Huly could not start'}</h1><p>${message}</p>
-${waiting ? '' : '<p>After correcting the problem, close all Huly windows and reopen the app.</p>'}</main></html>`
+${waiting ? '' : '<p>After correcting the problem, close all Huly windows and reopen the app.</p>'}</main>
+${waiting ? '<script>setTimeout(() => location.reload(), 2500)</script>' : ''}</html>`
 }
 
 export function createGateway(getState, origin) {
