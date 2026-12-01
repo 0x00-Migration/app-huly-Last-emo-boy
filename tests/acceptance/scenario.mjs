@@ -22,7 +22,8 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   const message = 'Testing the release in ' + id
   const tracker = app.locator('button[id$="TrackerApplication"]')
   const openNavigator = async (item) => {
-    if (!await item.isVisible()) await app.locator('[id="app-workbench:string:ShowMenu"]').click()
+    const show = app.locator('[id="app-workbench:string:ShowMenu"]')
+    if (!await item.isVisible() && await show.isVisible()) await show.click()
     await expect(item).toBeVisible()
   }
 
@@ -71,13 +72,16 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   await app.locator('#project-title input').fill(project)
   await app.locator('#project-identifier input').fill('D' + id.slice(-4).toUpperCase())
   await app.locator('form[id="tracker:string:NewProject"] button[type="submit"]').click()
-  await expect(app.locator('.hulyNavGroup-header').filter({ hasText: project })).toBeVisible()
-  await app.getByRole('link', { name: 'All issues', exact: true }).click()
+  const projectNav = app.locator('div.hulyNavGroup-container.nested').filter({ hasText: project })
+  await openNavigator(projectNav)
+  await projectNav.getByRole('button', { name: 'Issues', exact: true }).click()
   await app.locator('label[data-id="tab-all"]').click()
   for (const [title, description] of [[issue, searchTerm], [secondIssue, 'Check the release notes']]) {
-    await app.locator('#tracker-string-NewIssue').click()
+    const newIssue = app.locator('#tracker-string-NewIssue')
+    await openNavigator(newIssue)
+    await newIssue.click()
     const form = app.locator('form[id="tracker:string:NewIssue"]')
-    await selectSpace(form, project)
+    await expect(form.locator('button[id="space.selector"]')).toContainText(project)
     await form.locator('input[type="text"]').fill(title)
     await form.locator('div.tiptap').fill(description)
     // The live board renders groups with cards. Put one issue in each of two

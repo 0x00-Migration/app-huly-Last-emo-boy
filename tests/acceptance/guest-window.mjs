@@ -135,6 +135,12 @@ export class GuestWindow extends GuestTarget {
     // The official x86 guest under software emulation took 126s to extract
     // the first install and present its first frame. A warm open is much faster.
     const native=rows.length?session.window({id:rows[0].id}):await session.open('huly',{timeout:180_000})
+    // In a compact window Huly collapses the navigator after every action.
+    // Fill the desktop work area just as a user working on the board would.
+    if ((await native.info()).state === 'normal') {
+      await native.fill()
+      await until(async () => (await native.info()).state === 'filled', 5000, 'Huly did not fill the work area')
+    }
     const page=await until(async()=>(await session.webs()).find(w=>w.app==='huly'),30_000,'Huly renderer did not start')
     return new GuestWindow(session,native,page)
   }
