@@ -1,3 +1,4 @@
+import { parentBound } from './parent-bound.mjs'
 import { installSiteRoutes } from './site-network.mjs'
 import { spawn, execFile } from 'node:child_process'
 import { open, mkdir, writeFile } from 'node:fs/promises'
@@ -80,8 +81,7 @@ export async function processGroup(dataDir, signal, fail) {
       signal.throwIfAborted()
       // A single crashed window leader also loses its children even if the app cgroup still has a surviving window.
       // SIGINT is PostgreSQL's fast clean shutdown; other services cannot linger behind their JS signal handlers.
-      const cmd = process.platform === 'linux' ? '/usr/bin/setpriv' : command
-      const argv = process.platform === 'linux' ? ['--pdeathsig', name === 'postgres' ? 'INT' : 'KILL', '--', command, ...args] : args
+      const [cmd, argv] = parentBound(command, args, name === 'postgres' ? 'INT' : 'KILL')
       child = spawn(cmd, argv, { detached: true, cwd, env: { ...cleanEnv(), ...env }, stdio: ['ignore', log.fd, log.fd] })
       const exit = new Promise(resolve => {
         const ended = error => {
