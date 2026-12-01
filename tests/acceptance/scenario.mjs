@@ -40,8 +40,12 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   // must itself move from service startup to the upstream Huly UI.
   const firstName = app.locator('input[name="given-name"]')
   const signupLink = app.getByRole('link', { name: 'Sign Up', exact: true })
-  await poll(async () => (await firstName.isVisible()) || (await signupLink.isVisible()),
-    120_000, 'Huly did not open its upstream account screen')
+  await poll(async () => {
+    if (await firstName.isVisible() || await signupLink.isVisible()) return true
+    const failure = await app.evaluate("document.querySelector('h1')?.textContent === 'Huly could not start' && document.querySelector('main')?.innerText")
+    if (failure) throw new Error(failure)
+    return false
+  }, 120_000, 'Huly did not open its upstream account screen')
   if (!await firstName.isVisible()) await signupLink.click()
   await expect(firstName).toBeVisible()
   if (capture) await capture(app, 'signup')
