@@ -4,13 +4,14 @@ import { startData } from './data.mjs'
 import { installation, portNames, readSite, serviceEnvs, serviceNames } from './stack-config.mjs'
 import { allocatePorts, processGroup, writeLoopbackPreload } from './stack-process.mjs'
 import { checkSite } from './stack-site.mjs'
+import { siteNetwork } from './site-network.mjs'
 
 export async function startStack(options) {
   const { dataDir, payloadDir, publicOrigin, onFailure, signal: lifetime } = options
   if (!dataDir || !payloadDir) throw new Error('Huly needs a private data directory and its extracted runtime payload.')
   const controller = new AbortController()
   const { signal } = controller
-  let group
+  let group, network
   let ready = false
   let failure
   let stopping
@@ -18,7 +19,7 @@ export async function startStack(options) {
     if (stopping) return stopping
     controller.abort()
     lifetime?.removeEventListener('abort', stop)
-    stopping = group?.stop() ?? Promise.resolve()
+    stopping = Promise.all([group?.stop(), network?.close()])
     return stopping
   }
   function fail(error) {
@@ -34,7 +35,8 @@ export async function startStack(options) {
   lifetime?.addEventListener('abort', stop, { once: true })
   try {
     const site = await readSite(dataDir, options)
-    await checkSite(site, signal)
+    network = await siteNetwork(site, signal)
+    await checkSite(site, signal, network)
     const manifest = JSON.parse(await readFile(join(payloadDir, 'huly', 'launch.json'), 'utf8'))
     for (const n of serviceNames) {
       if (!manifest[n]?.command || !manifest[n]?.cwd || !Array.isArray(manifest[n].args)) {
@@ -43,7 +45,7 @@ export async function startStack(options) {
     }
     const credentials = await installation(dataDir)
     const ports = await allocatePorts(portNames, signal)
-    const preload = await writeLoopbackPreload(dataDir)
+    const preload = await writeLoopbackPreload(dataDir, network.routes)
     group = await processGroup(dataDir, signal, fail)
     const { launch, waitForPort } = group
     const { dbUrl, storageConfig } = await startData({ payloadDir, dataDir, ports, credentials, launch, waitForPort, signal })

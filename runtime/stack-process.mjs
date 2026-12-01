@@ -1,3 +1,4 @@
+import { installSiteRoutes } from './site-network.mjs'
 import { spawn, execFile } from 'node:child_process'
 import { open, mkdir, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
@@ -25,9 +26,10 @@ const loopbackPreload = String.raw`
 }
 `
 
-export async function writeLoopbackPreload(dataDir) {
+export async function writeLoopbackPreload(dataDir, routes = {}) {
   const dest = join(dataDir, 'loopback.cjs')
-  await writeFile(dest, loopbackPreload, { mode: 0o600 })
+  const egress = Object.keys(routes).length ? '\n;(' + installSiteRoutes.toString() + ')(require("node:net"),' + JSON.stringify(routes) + ');\n' : ''
+  await writeFile(dest, loopbackPreload + egress, { mode: 0o600 })
   return dest
 }
 
