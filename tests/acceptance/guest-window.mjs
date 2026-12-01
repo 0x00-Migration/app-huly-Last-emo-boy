@@ -103,7 +103,10 @@ export class GuestWindow extends GuestTarget {
   evaluate(code) { return this.session.evaluate(this.page.name,code) }
   input(events) { return this.session.input(this.page.name,events) }
   reload() { return this.session.reload(this.page.name) }
-  screenshot({path}) { return this.session.screenshot(this.page.name,{path}) }
+  async screenshot({path}) {
+    await this.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    return this.session.screenshot(this.page.name,{path})
+  }
   info() { return this.native.info() }
   async newWindow() {
     const oldIds=(await this.session.windows()).map(w=>w.id)
@@ -129,7 +132,9 @@ export class GuestWindow extends GuestTarget {
   static async first(session) {
     const rows=(await session.windows()).filter(w=>w.app==='huly')
     if (rows.length>1) throw new Error('Start the five workflows with a single Huly window')
-    const native=rows.length?session.window({id:rows[0].id}):await session.open('huly',{timeout:120_000})
+    // The official x86 guest under software emulation took 126s to extract
+    // the first install and present its first frame. A warm open is much faster.
+    const native=rows.length?session.window({id:rows[0].id}):await session.open('huly',{timeout:180_000})
     const page=await until(async()=>(await session.webs()).find(w=>w.app==='huly'),30_000,'Huly renderer did not start')
     return new GuestWindow(session,native,page)
   }
