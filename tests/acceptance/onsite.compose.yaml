@@ -1,0 +1,40 @@
+# Only the two services present on a contest site. Huly and its packaged
+# PostgreSQL, object store and services must start in the Dopame app itself.
+name: huly-dopame-acceptance
+services:
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://127.0.0.1:${HULY_TEST_KAFKA_PORT:-19292}
+    ports:
+      - "127.0.0.1:${HULY_TEST_KAFKA_PORT:-19292}:19092"
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy", "-X", "brokers=127.0.0.1:9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.14.2
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        if ! bin/elasticsearch-plugin list | grep -qx ingest-attachment; then
+          bin/elasticsearch-plugin install --batch ingest-attachment
+        fi
+        exec /usr/local/bin/docker-entrypoint.sh eswrapper
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:${HULY_TEST_ELASTIC_PORT:-19200}:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s' | grep -Eq '\"status\":\"(yellow|green)\"'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
