@@ -139,9 +139,17 @@ export class GuestWindow extends GuestTarget {
   static async first(session) {
     const rows=(await session.windows()).filter(w=>w.app==='huly')
     if (rows.length>1) throw new Error('Start the five workflows with a single Huly window')
-    // The official x86 guest under software emulation took 126s to extract
-    // the first install and present its first frame. A warm open is much faster.
-    const native=rows.length?session.window({id:rows[0].id}):await session.open('huly',{timeout:180_000})
+    // The x86 guest took 126s to show its first frame on an empty install and
+    // 292s when restoring a workspace under CPU contention. The renderer can
+    // be registered for minutes before its OS window appears.
+    const launchTimeout = 360_000
+    let native
+    if (rows.length) native = session.window({id:rows[0].id})
+    else if ((await session.webs()).some(page=>page.app==='huly')) {
+      const row = await until(async () => (await session.windows()).find(w=>w.app==='huly'),
+        launchTimeout, 'The running Huly renderer did not present its first window')
+      native = session.window({id:row.id})
+    } else native = await session.open('huly',{timeout:launchTimeout})
     // In a compact window Huly collapses the navigator after every action.
     // Fill the desktop work area just as a user working on the board would.
     if ((await native.info()).state === 'normal') {
