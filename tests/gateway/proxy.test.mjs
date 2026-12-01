@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { createGateway, route } from '../../gateway/proxy.mjs'
 
@@ -41,18 +44,33 @@ test('account request body, cookies, virtual host and two response cookies survi
   assert.deepEqual(await res.json(), { created: true })
 })
 
-test('a collaborative client negotiates a real WebSocket and receives its first frame', {timeout:5000}, async t => {
-  const service = createServer()
-  let received
+for (const transport of ['tcp', 'private socket']) test('collaboration HTTP and WebSocket over ' + transport, {timeout:5000}, async t => {
+  const service = createServer((req, res) => res.end(req.url))
+  let received, upgradedPeer
   service.on('upgrade', (req, peer) => {
+    upgradedPeer = peer
     received = [req.url, req.headers.host]
     const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
     peer.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
     peer.once('data', () => peer.write(Buffer.from([0x81, 2, 0x6f, 0x6b])))
     t.after(() => peer.destroy())
   })
-  const upstream = await listen(t, service)
-  const host = await listen(t, createGateway(() => ({ phase: 'ready', services: { collaborator: upstream } }), 'http://acde.local'))
+  let upstream = 'http://127.0.0.1:1', serviceSockets
+  if (transport === 'tcp') upstream = await listen(t, service)
+  else {
+    const dir = await mkdtemp(join(tmpdir(), 'huly-gw-')), path = join(dir, 'c.sock')
+    service.listen(path)
+    await once(service, 'listening')
+    t.after(async () => {
+      upgradedPeer?.destroy()
+      service.closeAllConnections()
+      await new Promise(resolve => service.close(resolve))
+      await rm(dir, { recursive: true, force: true })
+    })
+    serviceSockets = { collaborator: path }
+  }
+  const host = await listen(t, createGateway(() => ({ phase: 'ready', services: { collaborator: upstream }, serviceSockets }), 'http://acde.local'))
+  assert.equal(await (await fetch(host + '/_collaborator/status')).text(), '/status')
   const socket = new WebSocket(host.replace('http:', 'ws:') + '/_collaborator/doc?room=1')
   await once(socket, 'open')
   const message = once(socket, 'message')

@@ -27,6 +27,8 @@ The installation target is Linux x86-64. Provide Redpanda (Kafka protocol) and E
 }
 ```
 
+On a managed desktop use the site's LAN addresses, not the host's loopback. List all addresses advertised by the Kafka brokers in `redpandaBrokers`, separated by commas. Huly reaches only those brokers and the configured Elasticsearch endpoint through Dopame's system proxy.
+
 The app ships PostgreSQL in place of CockroachDB, MinIO for object storage, and the original Huly services. Two native Rust services are included: HulyKVS for key/value storage and HulyPulse for editing presence and typing events. HulyPulse uses its upstream in-memory backend; Redis is not required. The local gateway uses one origin for Huly's web pages, account requests, live updates and document collaboration. The reference routing and service topology are from [huly-selfhost](https://github.com/hcengineering/huly-selfhost/tree/ca3808a57c83518b971343df7d073753f38796ed).
 
 ## Exercise the five contest features

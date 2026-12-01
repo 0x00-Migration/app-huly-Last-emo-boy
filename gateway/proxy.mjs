@@ -28,9 +28,9 @@ function hopHeaders(headers) {
   return out
 }
 
-function upstreamRequest(req, services, publicOrigin, upgrade = false) {
+function upstreamRequest(req, state, publicOrigin, upgrade = false) {
   const { service, path } = route(req.url)
-  const target = new URL(services[service])
+  const target = new URL(state.services[service])
   const headers = hopHeaders(req.headers)
   headers.host = publicOrigin.host
   headers['x-forwarded-host'] = publicOrigin.host
@@ -40,7 +40,7 @@ function upstreamRequest(req, services, publicOrigin, upgrade = false) {
     headers.connection = 'Upgrade'
     headers.upgrade = req.headers.upgrade
   }
-  return request({ hostname: target.hostname, port: target.port, method: req.method, path, headers })
+  return request({ hostname: target.hostname, port: target.port, socketPath: state.serviceSockets?.[service], method: req.method, path, headers })
 }
 
 function isDocument(req) {
@@ -56,7 +56,7 @@ function streamHttp(req, res, state, publicOrigin) {
       'cache-control': 'no-store', ...(waiting ? { 'retry-after': '3' } : {}) })
     return res.end(page ? startupPage(state) : JSON.stringify({ status: state.phase, message: state.message }))
   }
-  const upstream = upstreamRequest(req, state.services, publicOrigin)
+  const upstream = upstreamRequest(req, state, publicOrigin)
   upstream.on('response', reply => {
     res.writeHead(reply.statusCode, hopHeaders(reply.headers))
     pipeline(reply, res, error => { if (error && !res.destroyed) res.destroy(error) })
@@ -74,7 +74,7 @@ function streamHttp(req, res, state, publicOrigin) {
 
 function upgradeHttp(req, socket, head, state, publicOrigin) {
   if (state.phase !== 'ready') return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
-  const upstream = upstreamRequest(req, state.services, publicOrigin, true)
+  const upstream = upstreamRequest(req, state, publicOrigin, true)
   // Preserve the handshake, subprotocols and any first frame coalesced into either side's headers.
   upstream.on('upgrade', (reply, peer, upstreamHead) => {
     const lines = [`HTTP/1.1 ${reply.statusCode} ${reply.statusMessage}`]

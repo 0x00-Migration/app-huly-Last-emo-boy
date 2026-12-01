@@ -22,7 +22,7 @@ const boot = (async () => {
   state.message = 'Starting PostgreSQL, object storage and the Huly workspace services.'
   liveStack = await startStack({ dataDir, payloadDir, publicOrigin, signal: lifetime.signal, onFailure: failed })
   if (stopping) { await liveStack.stop(); return }
-  if (state.phase !== 'failed') state = { phase: 'ready', services: liveStack.services }
+  if (state.phase !== 'failed') state = { phase: 'ready', services: liveStack.services, serviceSockets: liveStack.serviceSockets }
 })().catch(failed)
 
 const gateway = createGateway(() => state, publicOrigin, boot)
