@@ -13,6 +13,8 @@ export function route(url) {
   const query = i < 0 ? '' : url.slice(i)
   const slash = path.indexOf('/', 1)
   const first = path.slice(1, slash < 0 ? undefined : slash)
+  // HulyPulse's browser endpoint is a WebSocket; its private HTTP API stays on loopback.
+  if (first === '_pulse' && (slash < 0 || path.slice(slash) === '/')) return { service: 'pulse', path: '/ws' + query }
   const service = prefixes.get(first)
   if (service) return { service, path: (slash < 0 ? '/' : path.slice(slash)) + query }
   return { service: path.startsWith('/eyJ') ? 'transactor' : 'front', path: url }

@@ -18,6 +18,7 @@ test('Huly ingress retains query strings, encoded names and legacy transactor to
     ['/_transactor/abc%2Fdef?q=x', 'transactor', '/abc%2Fdef?q=x'],
     ['/eyJhbGciOiJIUzI1NiJ9.x', 'transactor', '/eyJhbGciOiJIUzI1NiJ9.x'],
     ['/_collaborator/notes?id=42', 'collaborator', '/notes?id=42'],
+    ['/_pulse?token=session', 'pulse', '/ws?token=session'], ['/_pulse/status', 'front', '/_pulse/status'],
     ['/_stats', 'stats', '/'], ['/_rekoni/read', 'rekoni', '/read'], ['/_kvs/key', 'kvs', '/key'],
     ['/_accounts-other', 'front', '/_accounts-other'], ['/files/x.png', 'front', '/files/x.png'],
   ]) assert.deepEqual(route(url), { service, path })
