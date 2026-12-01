@@ -6,6 +6,7 @@
   "multiple": true,
   "icon": "huly.svg",
   "entry": "/",
+  "public": ".huly-build/web",
   "backend": { "entry": "server.mjs", "port": 3000 },
   "capabilities": {}
 }

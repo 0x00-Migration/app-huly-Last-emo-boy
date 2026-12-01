@@ -4,3 +4,4 @@ node_modules/
 # Local orchestration and generated native payload (included in the built app).
 /.workflow/
 /public/huly-native/
+/.huly-build/

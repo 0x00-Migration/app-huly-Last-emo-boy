@@ -15,6 +15,7 @@ else
 fi
 node packaging/data-adapter.mjs "$stage"
 bun packaging/build-archive.mjs "$stage"
+node packaging/build-web.mjs "$stage"
 acdev check --platform linux
 acdev build
 native=.acde/web/huly-native

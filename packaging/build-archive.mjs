@@ -21,7 +21,7 @@ const git = (...args) => execFileSync('git', args, {encoding:'utf8'}).trim()
 const commit = git('rev-parse', 'HEAD')
 const dirty = git('status', '--porcelain', '--untracked-files=normal') !== ''
 const revision = 'linux-x64-' + commit + (dirty ? '-dev-' + Date.now() : '')
-const native = resolve('public/huly-native')
+const native = resolve('.huly-build/archive')
 await mkdir(native, {recursive:true})
 const pending = await mkdtemp(join(native, '.build-'))
 try {
