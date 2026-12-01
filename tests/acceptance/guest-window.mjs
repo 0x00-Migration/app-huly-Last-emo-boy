@@ -119,10 +119,17 @@ export class GuestWindow extends GuestTarget {
         5_000, 'Huly New Window menu is unavailable')
       await this.session.input('desktop', ['move','down','up'].map(type => ({type,...point})))
     }
-    await clickDesktop(`[...document.querySelectorAll('button[data-menu]')].find(e=>
-      /^m[0-9]+$/.test(e.dataset.menu) && /^(File|文件)$/.test(e.innerText.trim()))`)
-    await clickDesktop(`[...document.querySelectorAll('button,[role=menuitem]')].find(e=>
-      /^(New Window|新建窗口)(\\s|$)/.test(e.innerText.trim()))`)
+    const fileMenu = `[...document.querySelectorAll('button[data-menu]')].find(e=>
+      /^m[0-9]+$/.test(e.dataset.menu) && /^(File|文件)$/.test(e.innerText.trim()))`
+    if (await this.session.evaluate('desktop', 'Boolean(' + fileMenu + ')')) {
+      await clickDesktop(fileMenu)
+      await clickDesktop(`[...document.querySelectorAll('button,[role=menuitem]')].find(e=>
+        /^(New Window|新建窗口)(\\s|$)/.test(e.innerText.trim()))`)
+    } else {
+      console.log('Huly File menu is absent in the desktop bar; using Ctrl+Shift+N')
+      await this.input(['Control','Shift','n'].map(key => ({type:'keydown',key})).concat(
+        ['n','Shift','Control'].map(key => ({type:'keyup',key}))))
+    }
     const row=await until(async()=>(await this.session.windows()).find(w=>w.app==='huly'&&!oldIds.includes(w.id)),
       30_000,'New Window did not create a distinct Huly surface')
     const page=await until(async()=>(await this.session.webs()).find(w=>w.app==='huly'&&!oldPages.includes(w.name)),
