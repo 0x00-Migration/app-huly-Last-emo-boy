@@ -21,8 +21,14 @@ replace_asset(dist / "branding.json", json.dumps(brands, ensure_ascii=False, ind
 # login panel and sends its clicks to the image. Huly's panel is already positioned.
 index = dist / "index.html"
 html = index.read_text()
-style = '<style id="dopame-login-layer">.backd .panel-base{z-index:1}</style>'
-if style not in html:
-    if html.count("</head>") != 1:
-        raise ValueError("Unrecognized Huly HTML entry")
-    replace_asset(index, html.replace("</head>", style + "</head>"))
+styles = [
+    '<style id="dopame-login-layer">.backd .panel-base{z-index:1}</style>',
+    '<style id="dopame-icon-viewport">' + Path(__file__).with_name("huly-icons.css").read_text() + '</style>',
+]
+if html.count("</head>") != 1:
+    raise ValueError("Unrecognized Huly HTML entry")
+for style in styles:
+    if style not in html:
+        html = html.replace("</head>", style + "</head>")
+if html != index.read_text():
+    replace_asset(index, html)
