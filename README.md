@@ -18,7 +18,7 @@ The packaging command extracts pinned upstream release images and stages the nat
 
 ## Site requirements
 
-The installation target is Linux x86-64. Provide Redpanda (Kafka protocol) and Elasticsearch on site. For local services the default addresses are `127.0.0.1:9092` and `http://127.0.0.1:9200`. To use other addresses, place a `site.json` in the Huly app's data directory (`ACDE_APP_DATA`) before opening Huly:
+The installation target is Linux x86-64. Provide Redpanda (Kafka protocol) and Elasticsearch on site. Upstream self-host uses Redpanda v24.3.6 and Elasticsearch 7.14.2 with the `ingest-attachment` plugin. For local services the default addresses are `127.0.0.1:9092` and `http://127.0.0.1:9200`. To use other addresses, place a `site.json` in the Huly app's data directory (`ACDE_APP_DATA`) before opening Huly:
 
 ```json
 {
@@ -27,7 +27,7 @@ The installation target is Linux x86-64. Provide Redpanda (Kafka protocol) and E
 }
 ```
 
-PostgreSQL replaces CockroachDB; PostgreSQL, MinIO and the Huly services are app-side dependencies. The local gateway uses one origin for Huly's web pages, account requests, live updates and document collaboration. The reference routing and service topology are from [huly-selfhost](https://github.com/hcengineering/huly-selfhost/tree/ca3808a57c83518b971343df7d073753f38796ed).
+The app ships PostgreSQL in place of CockroachDB, MinIO for object storage, and the original Huly services. Two native Rust services are included: HulyKVS for key/value storage and HulyPulse for editing presence and typing events. HulyPulse uses its upstream in-memory backend; Redis is not required. The local gateway uses one origin for Huly's web pages, account requests, live updates and document collaboration. The reference routing and service topology are from [huly-selfhost](https://github.com/hcengineering/huly-selfhost/tree/ca3808a57c83518b971343df7d073753f38796ed).
 
 ## Exercise the five contest features
 
