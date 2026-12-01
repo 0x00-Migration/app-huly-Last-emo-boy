@@ -1,0 +1,58 @@
+name: Workspace under 1 GiB on x86-64
+
+on:
+  workflow_run:
+    workflows: ["Check and build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      package_run_id:
+        description: Successful main-branch Check and build run supplying the native programs
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  provision:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Get the verified Huly native programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.package_run_id || github.event.workflow_run.id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          built=$(jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.conclusion == "success" and .head_branch == "main" and
+              .head_repository.full_name == $repo and .path == ".github/workflows/check.yml" and
+              (.event == "push" or .event == "workflow_dispatch")) | .head_sha' <<<"$run")
+          echo "Packaged programs: $built; runtime code: $(git rev-parse HEAD)"
+          gh run download "$RUN_ID" --name "package-$built" --dir "$RUNNER_TEMP/package"
+          native="$RUNNER_TEMP/package/web/huly-native"
+          revision=$(cat "$native/revision")
+          [[ "$revision" =~ ^[a-z0-9][a-z0-9.-]{0,95}$ ]]
+          mkdir "$RUNNER_TEMP/payload"
+          tar -xzf "$native/$revision.tgz" -C "$RUNNER_TEMP/payload"
+      - name: Provision a real workspace with the two on-site services
+        run: |
+          compose=(docker compose -p huly-native-site -f tests/acceptance/onsite.compose.yaml)
+          trap '"${compose[@]}" down -v' EXIT
+          "${compose[@]}" up -d --wait --wait-timeout 180
+          sudo install -d -m 700 -o 65534 -g 65534 "$RUNNER_TEMP/profile"
+          docker run --rm --user nobody:nogroup --network huly-native-site_default \
+            --memory=1g --memory-swap=1g --pids-limit=256 --cgroupns=private \
+            -e HOME=/profile -v "$GITHUB_WORKSPACE:/source:ro" -v "$RUNNER_TEMP/payload:/payload:ro" \
+            -v "$RUNNER_TEMP/profile:/profile" -w /source \
+            debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e \
+            /payload/huly/bin/node tests/runtime/resources.mjs /payload /profile
