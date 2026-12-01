@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { workspaceObserver, watchWorkspaces } from '../../runtime/workspace-demand.mjs'
+
+const timeout = () => Error('psql exited 2: psql: error: connection to server at "127.0.0.1", port 30200 failed: timeout expired')
+
+test('one stalled PostgreSQL connection neither retires the worker nor wakes the index; clients share the recovering probe', {timeout:5000}, async () => {
+  const controller = new AbortController(), { signal } = controller
+  const retry = Promise.withResolvers(), retried = Promise.withResolvers(), actions = []
+  let count = 0
+  const observe = workspaceObserver(async () => {
+    if (++count === 1) throw timeout()
+    retried.resolve()
+    return retry.promise
+  }, signal)
+  const demand = {
+    rest: async name => actions.push('rest '+name),
+    wake: async name => { actions.push('wake '+name); controller.abort() }
+  }
+  const monitor = watchWorkspaces({observe, demand, signal})
+  const activation = observe()
+  assert.equal(activation, observe())
+  // Wait until the actual retry begins. No lifecycle action can be made from the timed-out sample.
+  await retried.promise
+  assert.equal(count, 2); assert.deepEqual(actions, [])
+  retry.resolve('f|t')
+  assert.deepEqual(await activation, {active:false, pending:true})
+  await assert.rejects(monitor, {name:'AbortError'})
+  assert.deepEqual(actions, ['wake workspace'])
+})
+
+test('schema or authentication failures remain fatal and an aborted retry does not spawn another probe', async () => {
+  for (const error of [Error('psql exited 3: ERROR: relation is missing'),Error('psql exited 2: password authentication failed')]) {
+    const observe = workspaceObserver(async () => {throw error}, new AbortController().signal)
+    await assert.rejects(observe(), e => e === error)
+  }
+  const controller = new AbortController(), started = Promise.withResolvers()
+  let count = 0
+  const observe = workspaceObserver(async () => { count++; started.resolve(); throw timeout() }, controller.signal)
+  const retrying = observe()
+  await started.promise
+  controller.abort()
+  await assert.rejects(retrying, {name:'AbortError'})
+  assert.equal(count,1)
+})

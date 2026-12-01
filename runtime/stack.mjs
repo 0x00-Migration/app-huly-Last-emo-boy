@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { activationSockets, demandProcesses } from './activation.mjs'
-import { watchWorkspaces, workspaceState } from './workspace-demand.mjs'
+import { watchWorkspaces, workspaceObserver } from './workspace-demand.mjs'
 import { startData } from './data.mjs'
 import { installation, portNames, readSite, serviceEnvs, serviceNames } from './stack-config.mjs'
 import { allocatePorts, processGroup, writeLoopbackPreload } from './stack-process.mjs'
@@ -55,11 +55,12 @@ export async function startStack(options) {
     const { launch, waitForPort } = group
     const { dbUrl, storageConfig, queryStatus } = await startData({ payloadDir, dataDir, ports, credentials, launch, waitForPort, signal })
     const { envs, services } = serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, publicOrigin })
+    const observe = workspaceObserver(queryStatus, signal)
     const begin = async name => {
       // The UI can request collaboration/search immediately after the worker publishes "active",
       // before the next monitor poll. Reclaim the finished migration process before loading another bundle.
       if (['collaborator', 'fulltext', 'stats', 'rekoni'].includes(name) && demand.active('workspace')) {
-        if (!(await workspaceState(queryStatus)).pending) await demand.rest('workspace')
+        if (!(await observe()).pending) await demand.rest('workspace')
       }
       const entry = manifest[name]
       const env = { UV_THREADPOOL_SIZE: '2', TOKIO_WORKER_THREADS: '2', RAYON_NUM_THREADS: '2', MALLOC_ARENA_MAX: '2', ...entry.env, ...envs[name] }
@@ -75,7 +76,7 @@ export async function startStack(options) {
     sockets = await activationSockets({ ports, demand, signal, fail })
     preload = await writeLoopbackPreload(dataDir, { ...network.routes, ...sockets.routes })
     for (const name of ['kvs', 'pulse', 'account', 'transactor', 'front']) await begin(name)
-    watchWorkspaces({ queryStatus, demand, signal }).catch(error => {
+    watchWorkspaces({ observe, demand, signal }).catch(error => {
       if (!signal.aborted) fail(new Error('Huly workspace state monitor: ' + error.message))
     })
     signal.throwIfAborted()

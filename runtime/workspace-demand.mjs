@@ -17,15 +17,37 @@ SELECT
 SELECT false,false;
 \endif`
 
-export async function workspaceState(queryStatus) {
-  const [active, pending] = (await queryStatus(stateQuery)).split('|')
-  if (!['t','f'].includes(active) || !['t','f'].includes(pending)) throw new Error('Invalid workspace status response')
-  return { active: active === 't', pending: pending === 't' }
+// Polling and service activation share one observation (including its backoff).
+// A slow local PostgreSQL handshake says nothing about the worker's current state.
+export function workspaceObserver(queryStatus, signal) {
+  let inFlight
+  async function read() {
+    let backoff = 1200
+    let retrying = false
+    for (;;) {
+      signal.throwIfAborted()
+      let status
+      try { status = await queryStatus(stateQuery) } catch (error) {
+        signal.throwIfAborted()
+        if (!/^psql exited 2:.*connection to server[\s\S]*timeout expired/m.test(error.message)) throw error
+        if (!retrying) console.warn('Huly workspace status delayed: PostgreSQL connection timed out; retaining current services.')
+        retrying = true
+        await sleep(backoff, undefined, { signal })
+        backoff = Math.min(backoff * 2, 15000)
+        continue
+      }
+      const match = /^([tf])\|([tf])$/.exec(status)
+      if (!match) throw new Error('Invalid workspace status response')
+      if (retrying) console.info('Huly workspace status available again.')
+      return { active: match[1] === 't', pending: match[2] === 't' }
+    }
+  }
+  return () => inFlight ??= read().finally(() => { inFlight = undefined })
 }
 
-export async function watchWorkspaces({ queryStatus, demand, signal }) {
+export async function watchWorkspaces({ observe, demand, signal }) {
   while (!signal.aborted) {
-    const { active, pending } = await workspaceState(queryStatus)
+    const { active, pending } = await observe()
     if (pending) {
       await demand.wake('workspace')
     } else {
