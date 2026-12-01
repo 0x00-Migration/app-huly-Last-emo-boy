@@ -1,17 +1,22 @@
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { activationSockets, demandProcesses } from './activation.mjs'
+import { watchWorkspaces, workspaceState } from './workspace-demand.mjs'
 import { startData } from './data.mjs'
 import { installation, portNames, readSite, serviceEnvs, serviceNames } from './stack-config.mjs'
 import { allocatePorts, processGroup, writeLoopbackPreload } from './stack-process.mjs'
 import { checkSite } from './stack-site.mjs'
 import { siteNetwork } from './site-network.mjs'
 
+// Limits leave room for the other Huly processes and the native desktop renderer.
+const heapMiB = { account: 112, workspace: 160, transactor: 144, fulltext: 128, collaborator: 72, front: 72, stats: 48, rekoni: 48 }
+
 export async function startStack(options) {
   const { dataDir, payloadDir, publicOrigin, onFailure, signal: lifetime } = options
   if (!dataDir || !payloadDir) throw new Error('Huly needs a private data directory and its extracted runtime payload.')
   const controller = new AbortController()
   const { signal } = controller
-  let group, network
+  let group, network, sockets
   let ready = false
   let failure
   let stopping
@@ -19,7 +24,7 @@ export async function startStack(options) {
     if (stopping) return stopping
     controller.abort()
     lifetime?.removeEventListener('abort', stop)
-    stopping = Promise.all([group?.stop(), network?.close()])
+    stopping = Promise.all([group?.stop(), sockets?.stop(), network?.close()])
     return stopping
   }
   function fail(error) {
@@ -45,26 +50,37 @@ export async function startStack(options) {
     }
     const credentials = await installation(dataDir)
     const ports = await allocatePorts(portNames, signal)
-    const preload = await writeLoopbackPreload(dataDir, network.routes)
+    let preload
     group = await processGroup(dataDir, signal, fail)
     const { launch, waitForPort } = group
-    const { dbUrl, storageConfig } = await startData({ payloadDir, dataDir, ports, credentials, launch, waitForPort, signal })
+    const { dbUrl, storageConfig, queryStatus } = await startData({ payloadDir, dataDir, ports, credentials, launch, waitForPort, signal })
     const { envs, services } = serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, publicOrigin })
     const begin = async name => {
+      // The UI can request collaboration/search immediately after the worker publishes "active",
+      // before the next monitor poll. Reclaim the finished migration process before loading another bundle.
+      if (['collaborator', 'fulltext', 'stats', 'rekoni'].includes(name) && demand.active('workspace')) {
+        if (!(await workspaceState(queryStatus)).pending) await demand.rest('workspace')
+      }
       const entry = manifest[name]
-      const env = { ...entry.env, ...envs[name] }
-      if (!['kvs', 'pulse'].includes(name)) env.NODE_OPTIONS = '--require=' + JSON.stringify(preload)
-      await launch(name, resolve(payloadDir, entry.command), entry.args, { cwd: resolve(payloadDir, entry.cwd), env })
+      const env = { UV_THREADPOOL_SIZE: '2', TOKIO_WORKER_THREADS: '2', RAYON_NUM_THREADS: '2', MALLOC_ARENA_MAX: '2', ...entry.env, ...envs[name] }
+      let args = entry.args
+      if (heapMiB[name]) {
+        env.NODE_OPTIONS = '--require=' + JSON.stringify(preload)
+        args = ['--max-old-space-size=' + heapMiB[name], '--max-semi-space-size=1', '--optimize-for-size', '--v8-pool-size=1', ...args]
+      }
+      await launch(name, resolve(payloadDir, entry.command), args, { cwd: resolve(payloadDir, entry.cwd), env })
       if (ports[name]) await waitForPort(name, ports[name])
     }
-    await Promise.all(['stats', 'rekoni', 'kvs', 'pulse'].map(begin))
-    await begin('account')
-    await Promise.all(['transactor', 'fulltext', 'collaborator'].map(begin))
-    await begin('workspace') // upstream worker polls the internal accounts API, and has no TCP listener
-    await begin('front')
+    const demand = demandProcesses(begin, group.retire)
+    sockets = await activationSockets({ ports, demand, signal, fail })
+    preload = await writeLoopbackPreload(dataDir, { ...network.routes, ...sockets.routes })
+    for (const name of ['kvs', 'pulse', 'account', 'transactor', 'front']) await begin(name)
+    watchWorkspaces({ queryStatus, demand, signal }).catch(error => {
+      if (!signal.aborted) fail(new Error('Huly workspace state monitor: ' + error.message))
+    })
     signal.throwIfAborted()
     ready = true
-    return { services, stop }
+    return { services, serviceSockets: sockets.serviceSockets, stop }
   } catch (error) {
     await stop()
     throw failure ?? error

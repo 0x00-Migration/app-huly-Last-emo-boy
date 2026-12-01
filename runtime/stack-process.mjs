@@ -67,6 +67,7 @@ export async function processGroup(dataDir, signal, fail) {
   const logDir = join(dataDir, 'logs')
   await mkdir(logDir, { recursive: true, mode: 0o700 })
   const children = new Map()
+  const retiring = new Set()
   let closing = false
   let stopping
 
@@ -77,11 +78,15 @@ export async function processGroup(dataDir, signal, fail) {
     let child
     try {
       signal.throwIfAborted()
-      child = spawn(command, args, { detached: true, cwd, env: { ...cleanEnv(), ...env }, stdio: ['ignore', log.fd, log.fd] })
+      // A single crashed window leader also loses its children even if the app cgroup still has a surviving window.
+      // SIGINT is PostgreSQL's fast clean shutdown; other services cannot linger behind their JS signal handlers.
+      const cmd = process.platform === 'linux' ? '/usr/bin/setpriv' : command
+      const argv = process.platform === 'linux' ? ['--pdeathsig', name === 'postgres' ? 'INT' : 'KILL', '--', command, ...args] : args
+      child = spawn(cmd, argv, { detached: true, cwd, env: { ...cleanEnv(), ...env }, stdio: ['ignore', log.fd, log.fd] })
       const exit = new Promise(resolve => {
         const ended = error => {
           resolve()
-          if (!closing && !signal.aborted) fail(error)
+          if (!closing && !signal.aborted && !retiring.has(name)) fail(error)
         }
         child.once('error', e => ended(new Error('Cannot start Huly ' + name + ': ' + (e.code || e.message))))
         child.once('exit', (code, sig) => ended(new Error('Huly ' + name + ' stopped (' + (sig ?? 'exit ' + code) + '). See ' + name + '.log in the application data folder.')))
@@ -125,5 +130,15 @@ export async function processGroup(dataDir, signal, fail) {
     })()
     return stopping
   }
-  return { launch, waitForPort, stop }
+  async function retire(name) {
+    const group = children.get(name)
+    if (!group) return
+    retiring.add(name)
+    try {
+      send(group.child, 'SIGTERM')
+      if (!await Promise.race([group.exit.then(() => true), delay(3000, false, { ref: false })])) send(group.child, 'SIGKILL')
+      await group.exit
+    } finally { children.delete(name); retiring.delete(name) }
+  }
+  return { launch, waitForPort, stop, retire }
 }

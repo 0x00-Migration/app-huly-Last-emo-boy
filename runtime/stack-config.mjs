@@ -54,7 +54,8 @@ export function serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, pu
   const accountInternal = services.account
   const transactorPair = services.transactor.replace(/^http/, 'ws') + ';' + ws + '/_transactor'
   const queue = site.redpandaBrokers + ';.huly-' + scope
-  const commonStore = { STORAGE_CONFIG: storageConfig, STATS_URL: services.stats }
+  // The desktop does not collect periodic server-fleet telemetry; the user-facing stats API is still available.
+  const commonStore = { STORAGE_CONFIG: storageConfig }
   const core = { ...commonStore, SERVER_SECRET: secret, DB_URL: dbUrl, QUEUE_CONFIG: queue, ACCOUNTS_URL: accountInternal }
   return {
     services,
@@ -69,7 +70,7 @@ export function serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, pu
       fulltext: { ...core, PORT: String(ports.fulltext), FULLTEXT_DB_URL: site.elasticsearchUrl, ELASTIC_INDEX_NAME: 'huly_' + scope, REKONI_URL: services.rekoni },
       workspace: { ...core, ACCOUNTS_DB_URL: dbUrl, TRANSACTOR_URL: transactorPair, FULLTEXT_URL: services.fulltext, MODEL_ENABLED: '*' },
       front: { ...commonStore, SERVER_PORT: String(ports.front), SERVER_SECRET: secret, ACCOUNTS_URL: external + '/_accounts',
-        ACCOUNTS_URL_INTERNAL: accountInternal, STATS_URL: external + '/_stats', UPLOAD_URL: '/files', BRANDING_URL: external + '/branding.json',
+        ACCOUNTS_URL_INTERNAL: accountInternal, STATS_API: external + '/_stats', UPLOAD_URL: '/files', BRANDING_URL: external + '/branding.json',
         COLLABORATOR_URL: ws + '/_collaborator', PULSE_URL: external + '/_pulse', REKONI_URL: external + '/_rekoni',
         GMAIL_URL: '', CALENDAR_URL: '', TELEGRAM_URL: '', DISABLED_FEATURES: 'auto-translate,mailboxes',
         ELASTIC_URL: site.elasticsearchUrl, TITLE: 'Huly', DEFAULT_LANGUAGE: 'en', LAST_NAME_FIRST: 'true' }

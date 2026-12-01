@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { fork } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createConnection } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { activationSockets, demandProcesses } from '../../runtime/activation.mjs'
+import { allocatePorts, processGroup } from '../../runtime/stack-process.mjs'
+
+const processLib = new URL('../../runtime/stack-process.mjs', import.meta.url).href
+
+test('two queued clients reach one real process, and a retired process is replaced on request', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'huly-demand-test-'))
+  const controller = new AbortController(), signal = controller.signal
+  const failure = error => controller.abort(error)
+  const group = await processGroup(dir, signal, failure)
+  const ports = await allocatePorts(['stats','rekoni','collaborator','fulltext'], signal)
+  const children = []
+  const demand = demandProcesses(async name => {
+    children.push(await group.launch(name, process.execPath, ['-e',
+      "require('node:net').createServer(s => s.on('error', () => {}).pipe(s)).listen(+process.argv[1], '127.0.0.1')", String(ports[name])], { cwd: dir }))
+    await group.waitForPort(name, ports[name])
+  }, group.retire)
+  const sockets = await activationSockets({ ports, demand, signal, fail: failure })
+  t.after(async () => { controller.abort(); await Promise.all([sockets.stop(), group.stop()]); await rm(dir, {recursive:true,force:true}) })
+  async function echo(word) {
+    const client = createConnection(sockets.serviceSockets.collaborator)
+    try {
+      const answer = once(client, 'data', { signal: AbortSignal.timeout(5000) })
+      client.write(word)
+      assert.equal((await answer)[0].toString(), word)
+    } finally { client.destroy() }
+  }
+  await Promise.all([echo('window A'), echo('window B')])
+  assert.equal(children.length, 1)
+  assert.equal(demand.active('collaborator'), true)
+  await demand.rest('collaborator')
+  await echo('reopen')
+  assert.equal(children.length, 2)
+  assert.notEqual(children[0].pid, children[1].pid)
+  assert.equal(signal.aborted, false)
+})
+
+if (process.platform === 'linux') test('Linux kills the managed service if just its supervisor is killed', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'huly-parent-test-'))
+  t.after(() => rm(dir, {recursive:true, force:true}))
+  const supervisor = fork('unused', [], { execArgv: ['--input-type=module','--eval',
+    `import { allocatePorts, processGroup } from ${JSON.stringify(processLib)}
+    const signal = new AbortController().signal
+    const p = await processGroup(${JSON.stringify(dir)}, signal, () => process.exit(1))
+    const { echo } = await allocatePorts(['echo'], signal)
+    const child = await p.launch('echo', process.execPath, ['-e', "require('node:net').createServer().listen("+echo+", '127.0.0.1')"], {cwd:${JSON.stringify(dir)}})
+    await p.waitForPort('echo', echo)
+    process.send({port: echo, child: child.pid})`], stdio: ['ignore','ignore','inherit','ipc'] })
+  const [{port, child}] = await once(supervisor, 'message', {signal:AbortSignal.timeout(10000)})
+  t.after(() => { try { process.kill(child, 'SIGKILL') } catch (e) { if (e.code !== 'ESRCH') throw e } })
+  supervisor.kill('SIGKILL')
+  let closed = false
+  for (let i = 0; i < 40; i++) {
+    const s = createConnection({host:'127.0.0.1',port})
+    try { await once(s,'connect') } catch (e) { if (e.code !== 'ECONNREFUSED') throw e; closed = true; break }
+    finally { s.destroy() }
+    await delay(50)
+  }
+  assert.ok(closed, 'child listener survived the supervisor')
+})
