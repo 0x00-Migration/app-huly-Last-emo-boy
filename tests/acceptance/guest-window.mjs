@@ -109,7 +109,7 @@ export class GuestWindow extends GuestTarget {
     const oldIds=(await this.session.windows()).map(w=>w.id)
     const oldPages=(await this.session.webs()).map(w=>w.name)
     await this.native.focus()
-    // Choose Huly's own Window menu, not the adjacent OS Window menu.
+    // Choose Huly's File menu, then its New Window command.
     const clickDesktop = async expression => {
       const point = await until(() => this.session.evaluate('desktop', '(() => {const e = '+expression+
         '; if (!e) return null; const r=e.getBoundingClientRect(); return r.height ? {x:r.x+r.width/2,y:r.y+r.height/2}:null})()'),
@@ -117,7 +117,7 @@ export class GuestWindow extends GuestTarget {
       await this.session.input('desktop', ['move','down','up'].map(type => ({type,...point})))
     }
     await clickDesktop(`[...document.querySelectorAll('button[data-menu]')].find(e=>
-      /^m[0-9]+$/.test(e.dataset.menu) && /^(Window|窗口)$/.test(e.innerText.trim()))`)
+      /^m[0-9]+$/.test(e.dataset.menu) && /^(File|文件)$/.test(e.innerText.trim()))`)
     await clickDesktop(`[...document.querySelectorAll('button,[role=menuitem]')].find(e=>
       /^(New Window|新建窗口)(\\s|$)/.test(e.innerText.trim()))`)
     const row=await until(async()=>(await this.session.windows()).find(w=>w.app==='huly'&&!oldIds.includes(w.id)),
