@@ -2,14 +2,24 @@ name: Installed Huly on Dopame OS (KVM)
 
 on:
   workflow_dispatch:
+    inputs:
+      package_run_id:
+        description: Successful Check and build main run (leave blank to probe KVM and the ISO only)
+        required: false
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   desktop:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 90
+    env:
+      ACDEV_VM_ARCH: x86_64
+      ACDEV_VM_MEMORY: 8G
+      ACDEV_VM_CPUS: 4
     steps:
       - name: Prove this standard runner can create an x86 KVM and reach the official ISO
         shell: bash
@@ -30,3 +40,61 @@ jobs:
           iso=https://pkgs.dopame.ai/iso/dopameos-20261122T062717Z-x86_64.iso
           test "$(curl -fsSL --max-time 30 --range 32769-32773 --max-filesize 5 "$iso")" = CD001
           echo 'Official x86_64 ISO-9660 header received'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.package_run_id != ''
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: inputs.package_run_id != ''
+        with:
+          bun-version: 1.4.5
+      - name: Get the original package from a successful trusted main build
+        if: inputs.package_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.package_run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          built=$(jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.conclusion == "success" and .head_branch == "main" and
+              .head_repository.full_name == $repo and .path == ".github/workflows/check.yml" and
+              (.event == "push" or .event == "workflow_dispatch")) | .head_sha' <<<"$run")
+          mkdir -p "$RUNNER_TEMP/share" "$RUNNER_TEMP/evidence"
+          gh run download "$RUN_ID" --name "package-$built" --dir "$RUNNER_TEMP/share/package"
+          test -s "$RUNNER_TEMP/share/package/backend/server.js"
+          echo "Package $built; acceptance driver $GITHUB_SHA; KVM x86_64" | tee "$RUNNER_TEMP/evidence/build.txt"
+      - name: Prepare the official VM toolchain and the two private site services
+        if: inputs.package_run_id != ''
+        env:
+          HULY_TEST_KAFKA_ADVERTISED_HOST: 10.77.0.2
+          HULY_TEST_KAFKA_ADVERTISED_PORT: 19092
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+          curl -fsSL https://pkgs.dopame.ai/acdev/install.sh | sh -s -- --version 0.1.3 --no-modify-path
+          echo "$HOME/.acdev/bin" >>"$GITHUB_PATH"
+          echo "ACDEV_VM_DIR=$RUNNER_TEMP/desktop-vm" >>"$GITHUB_ENV"
+          docker compose -p huly-desktop-site -f tests/acceptance/onsite.compose.yaml             -f tests/acceptance/hosted/site.compose.yaml up -d --wait --wait-timeout 240
+          echo '{"redpandaBrokers":"10.77.0.2:19092","elasticsearchUrl":"http://10.77.0.3:9200"}' >"$RUNNER_TEMP/share/site.json"
+      - name: Boot and provision the pinned official desktop under hardware KVM
+        if: inputs.package_run_id != ''
+        run: bash tests/acceptance/hosted/boot.sh
+      - name: Exercise the five original Huly workflows in the installed desktop
+        if: inputs.package_run_id != ''
+        run: bash tests/acceptance/hosted/exercise.sh
+      - name: Publish only native screenshots and sanitized verdicts
+        if: always() && inputs.package_run_id != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-desktop-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/evidence/*.png
+            ${{ runner.temp }}/evidence/*.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop the disposable guest and site
+        if: always() && inputs.package_run_id != ''
+        run: |
+          if test -f "$RUNNER_TEMP/desktop-vm/run/qemu.pid"; then acdev vm stop; fi
+          docker compose -p huly-desktop-site -f tests/acceptance/onsite.compose.yaml             -f tests/acceptance/hosted/site.compose.yaml down -v

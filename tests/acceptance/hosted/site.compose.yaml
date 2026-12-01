@@ -1,0 +1,16 @@
+# A private network created for this run. SLIRP routes guest traffic to this
+# Linux host's Docker bridge; no services or proxies are added to the app.
+services:
+  redpanda:
+    networks:
+      default:
+        ipv4_address: 10.77.0.2
+  elasticsearch:
+    networks:
+      default:
+        ipv4_address: 10.77.0.3
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.77.0.0/24
