@@ -19,7 +19,8 @@ import json, sys
 for name, img in json.load(open(sys.argv[1]))["images"].items():
     print(name, img["repository"] + "@" + img["digest"])
 PY
-while read -r name image; do
+# Reserve fd 3 for enumeration: docker -i is allowed to consume only its own stdin.
+while read -r name image <&3; do
   echo "Staging official Huly component: $name" >&2
   run=(docker run --rm -i --network none --platform linux/amd64 --entrypoint sh "$image")
   if [[ "$name" == kvs ]]; then
@@ -40,7 +41,7 @@ while read -r name image; do
     # Rekoni uses independent programs to convert legacy Office documents and PDFs.
     "${run[@]}" -s < "$here/huly-rekoni.sh" | tar -xf - -C "$root"
   fi
-done < "$images"
+done 3< "$images" < /dev/null
 python3 - "$root" <<'PY'
 import json, os, sys
 from pathlib import Path
