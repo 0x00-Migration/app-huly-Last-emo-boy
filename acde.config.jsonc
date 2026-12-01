@@ -3,6 +3,7 @@
   "type": "app",
   "id": "huly",
   "label": "Huly",
+  "multiple": true,
   "icon": "huly.svg",
   "entry": "/",
   "backend": { "entry": "server.mjs", "port": 3000 },
