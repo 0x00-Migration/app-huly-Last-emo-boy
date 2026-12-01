@@ -7,7 +7,8 @@ import { exerciseHuly } from './scenario.mjs'
 const pid = Number(process.argv[2])
 if (!Number.isSafeInteger(pid) || pid < 1) throw new Error('Usage: bun installed.mjs <acdev desktop session PID>')
 const acdev = await Acde.attach({ session: pid })
-const app = await acdev.open('huly')
+const already = (await acdev.windows()).find(window => window.app === 'huly')
+const app = already ? acdev.window({ id: already.id }) : await acdev.open('huly')
 try {
   await exerciseHuly({ acdev, app, expect })
 } catch (error) {
