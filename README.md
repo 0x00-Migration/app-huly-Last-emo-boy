@@ -6,7 +6,7 @@ This port runs the original [Huly Platform v0.7.426](https://github.com/hcengine
 
 If you downloaded the Actions artifact, extract it into a permanent directory on the Linux target. From the directory containing `package.json`, `web/` and `backend/`, run `acdev install`. Keep that directory: acdev links a prebuilt package rather than rebuilding it. Open **Huly** in the Dopame desktop.
 
-To build from source, install Bun 1.4.5, acdev 0.1.3, Docker, Go, Python 3, Git and the standard Unix build utilities. From the repository:
+To build and install from source on Linux x86-64, install Bun 1.4.5, acdev 0.1.3, Docker, Go, Python 3, Git and the standard Unix build utilities. From the repository:
 
 ```sh
 bun install --frozen-lockfile

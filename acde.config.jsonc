@@ -2,6 +2,7 @@
   "$schema": "./acde.config.schema.json",
   "type": "app",
   "id": "huly",
+  "version": "0.7.426",
   "label": "Huly",
   "multiple": true,
   "icon": "huly.svg",
