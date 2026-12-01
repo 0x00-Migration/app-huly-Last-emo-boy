@@ -26,11 +26,14 @@ test('a new Huly workspace supports the five contest workflows', async ({ app, a
     await app.locator('div.selectPopup .list-item').filter({ hasText: name }).click()
   }
 
-  await go(app, '/login/signup')
-  // On a first install the app unpacks PostgreSQL and all Huly services before
-  // displaying this form; the gateway retries the requested route as it starts.
-  await expect(app.locator('input[name="given-name"]')).toBeVisible({ timeout: 120_000 })
-  await app.locator('input[name="given-name"]').fill('Release')
+  // Wait on the normal app entry, not a direct login URL: the first launch
+  // must itself move from service startup to the upstream Huly UI.
+  const firstName = app.locator('input[name="given-name"]')
+  const signupLink = app.getByRole('link', { name: 'Sign Up', exact: true })
+  await expect.poll(async () => (await firstName.isVisible()) || (await signupLink.isVisible()),
+    { timeout: 120_000, message: 'Huly did not open its upstream account screen' }).toBe(true)
+  if (!await firstName.isVisible()) await signupLink.click()
+  await firstName.fill('Release')
   await app.locator('input[name="family-name"]').fill('Tester')
   await app.locator('input[name="email"]').fill('huly-' + id + '@example.invalid')
   const passwords = app.locator('input[type="password"]')
