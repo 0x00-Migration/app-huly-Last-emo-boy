@@ -1,14 +1,18 @@
 {
-  "name": "my-app",
+  "name": "huly-dopame",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "acdev dev",
     "build": "acdev build",
+    "package:linux": "bash packaging/build.sh",
     "check": "acdev check"
   },
   "devDependencies": {
     "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz"
   },
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.4.5",
+  "dependencies": {
+    "tar": "7.5.24"
+  }
 }

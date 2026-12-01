@@ -18,23 +18,43 @@ env:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.8'
+          cache: false
       - name: Install acdev
         run: |
           curl -fsSL https://pkgs.dopame.ai/acdev/install.sh | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
           echo "$HOME/.acdev/bin" >> "$GITHUB_PATH"
       - run: acdev --version
       - run: bun install --frozen-lockfile
-      - run: acdev check --platform linux
-      - run: acdev build
+      - name: Test Huly packaging and runtime helpers
+        run: node --test tests/payload/*.test.mjs tests/gateway/*.test.mjs tests/runtime/*.test.mjs
+      - name: Ship native Huly services and build the Dopame package
+        run: bun run package:linux
+      - name: Verify native databases from the packaged artifact
+        run: |
+          DATA=$(mktemp -d)
+          trap 'rm -rf "$DATA"' EXIT
+          PAYLOAD=$(node --input-type=module -e 'import { unpackPackagedPayload } from "./runtime/payload.mjs"; console.log(await unpackPackagedPayload(".acde/web/huly-native", process.argv[1]))' "$DATA")
+          node tests/data/native.mjs "$PAYLOAD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ github.sha }}
           path: .acde/
+          if-no-files-found: error
+          compression-level: 0
           include-hidden-files: true
           retention-days: 30
