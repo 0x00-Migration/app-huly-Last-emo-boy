@@ -1,9 +1,9 @@
 import { createGateway } from './gateway/proxy.mjs'
 import { ensurePayload } from './runtime/payload.mjs'
+import { applicationPaths } from './runtime/paths.mjs'
 import { startStack } from './runtime/stack.mjs'
 
 const publicOrigin = 'http://acde.local'
-const dataDir = process.env.ACDE_APP_DATA
 const lifetime = new AbortController()
 let state = { phase: 'starting', message: 'Preparing the local Huly services. This window will open automatically when they are ready.' }
 let liveStack
@@ -16,8 +16,8 @@ function failed(error) {
 }
 
 const boot = (async () => {
-  if (!dataDir) throw new Error('The runtime did not supply ACDE_APP_DATA. Launch Huly from Dopame.')
-  const payloadDir = await ensurePayload({ dataDir })
+  const { dataDir, cacheDir } = await applicationPaths()
+  const payloadDir = await ensurePayload({ dataDir: cacheDir })
   if (stopping) return
   state.message = 'Starting PostgreSQL, object storage and the Huly workspace services.'
   liveStack = await startStack({ dataDir, payloadDir, publicOrigin, signal: lifetime.signal, onFailure: failed })

@@ -18,7 +18,7 @@ The packaging command extracts pinned upstream release images and stages the nat
 
 ## Site requirements
 
-The installation target is Linux x86-64. Provide Redpanda (Kafka protocol) and Elasticsearch on site. Upstream self-host uses Redpanda v24.3.6 and Elasticsearch 7.14.2 with the `ingest-attachment` plugin. For local services the default addresses are `127.0.0.1:9092` and `http://127.0.0.1:9200`. To use other addresses, place a `site.json` in the Huly app's data directory (`ACDE_APP_DATA`) before opening Huly:
+The installation target is Linux x86-64. Provide Redpanda (Kafka protocol) and Elasticsearch on site. Upstream self-host uses Redpanda v24.3.6 and Elasticsearch 7.14.2 with the `ingest-attachment` plugin. For local services the default addresses are `127.0.0.1:9092` and `http://127.0.0.1:9200`. Use site addresses reachable from Huly's own application namespace. If the services are elsewhere, place a `site.json` in Huly's persistent storage before opening the app. On a managed Dopame desktop this is `$XDG_DATA_HOME/acde/storage/app-huly/huly-services/` (the usual data home is `~/.local/share`); in standalone acdev with a disk-backed `ACDE_APP_DATA`, use that directory instead.
 
 ```json
 {
