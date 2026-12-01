@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import test from 'node:test'
+import { createGateway, route } from '../../gateway/proxy.mjs'
+
+async function listen(t, server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  return 'http://127.0.0.1:' + server.address().port
+}
+
+test('Huly ingress retains query strings, encoded names and legacy transactor token routes', () => {
+  for (const [url, service, path] of [
+    ['/_accounts?next=%2Fworkbench', 'account', '/?next=%2Fworkbench'],
+    ['/_transactor/abc%2Fdef?q=x', 'transactor', '/abc%2Fdef?q=x'],
+    ['/eyJhbGciOiJIUzI1NiJ9.x', 'transactor', '/eyJhbGciOiJIUzI1NiJ9.x'],
+    ['/_collaborator/notes?id=42', 'collaborator', '/notes?id=42'],
+    ['/_stats', 'stats', '/'], ['/_rekoni/read', 'rekoni', '/read'], ['/_kvs/key', 'kvs', '/key'],
+    ['/_accounts-other', 'front', '/_accounts-other'], ['/files/x.png', 'front', '/files/x.png'],
+  ]) assert.deepEqual(route(url), { service, path })
+})
+
+test('account request body, cookies, virtual host and two response cookies survive the gateway', async t => {
+  let received
+  const target = await listen(t, createServer(async (req, res) => {
+    const parts = []
+    for await (const part of req) parts.push(part)
+    received = [req.url, req.headers.host, req.headers.cookie, Buffer.concat(parts).toString()]
+    res.writeHead(201, { 'Set-Cookie': ['one=1; Path=/', 'two=2; Path=/'], 'Content-Type': 'application/json' })
+    res.end('{"created":true}')
+  }))
+  const host = await listen(t, createGateway(() => ({ phase: 'ready', services: { account: target } }), 'http://acde.local'))
+  const res = await fetch(host + '/_accounts/?w=foo', { method: 'POST', headers: { Cookie: 'session=example' }, body: 'body' })
+  assert.equal(res.status, 201)
+  assert.deepEqual(received, ['/?w=foo', 'acde.local', 'session=example', 'body'])
+  assert.deepEqual(res.headers.getSetCookie(), ['one=1; Path=/', 'two=2; Path=/'])
+  assert.deepEqual(await res.json(), { created: true })
+})
+
+test('a collaborative client negotiates a real WebSocket and receives its first frame', {timeout:5000}, async t => {
+  const service = createServer()
+  let received
+  service.on('upgrade', (req, peer) => {
+    received = [req.url, req.headers.host]
+    const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+    peer.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
+    peer.once('data', () => peer.write(Buffer.from([0x81, 2, 0x6f, 0x6b])))
+    t.after(() => peer.destroy())
+  })
+  const upstream = await listen(t, service)
+  const host = await listen(t, createGateway(() => ({ phase: 'ready', services: { collaborator: upstream } }), 'http://acde.local'))
+  const socket = new WebSocket(host.replace('http:', 'ws:') + '/_collaborator/doc?room=1')
+  await once(socket, 'open')
+  const message = once(socket, 'message')
+  socket.send('hello')
+  assert.equal((await message)[0].data, 'ok')
+  assert.deepEqual(received, ['/doc?room=1', 'acde.local'])
+  socket.close()
+})
+
+test('startup and on-site failures are distinct from a ready Huly session', async t => {
+  let state = { phase: 'starting', message: 'Starting the services' }
+  const host = await listen(t, createGateway(() => state, 'http://acde.local'))
+  const loading = await fetch(host)
+  assert.equal(loading.status, 503)
+  assert.equal(loading.headers.get('retry-after'), '3')
+  assert.match(await loading.text(), /http-equiv="refresh"/)
+  state = { phase: 'failed', message: 'Redpanda at <localhost> did not answer' }
+  const unavailable = await fetch(host)
+  const page = await unavailable.text()
+  assert.equal(unavailable.status, 503)
+  assert.match(page, /&lt;localhost&gt;/)
+  assert.doesNotMatch(page, /http-equiv="refresh"/)
+})
