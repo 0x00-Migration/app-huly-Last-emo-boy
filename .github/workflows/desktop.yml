@@ -1,0 +1,32 @@
+name: Installed Huly on Dopame OS (KVM)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Prove this standard runner can create an x86 KVM and reach the official ISO
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test -c /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          python3 - <<'PY'
+          import fcntl, os
+          kvm = os.open('/dev/kvm', os.O_RDWR)
+          assert fcntl.ioctl(kvm, 0xAE00, 0) == 12  # KVM_GET_API_VERSION
+          vm = fcntl.ioctl(kvm, 0xAE01, 0)          # KVM_CREATE_VM, no TCG fallback
+          os.close(vm)
+          os.close(kvm)
+          print('KVM_CREATE_VM succeeded')
+          PY
+          iso=https://pkgs.dopame.ai/iso/dopameos-20261122T062717Z-x86_64.iso
+          test "$(curl -fsSL --max-time 30 --range 32769-32773 --max-filesize 5 "$iso")" = CD001
+          echo 'Official x86_64 ISO-9660 header received'
