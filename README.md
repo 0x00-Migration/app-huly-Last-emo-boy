@@ -2,6 +2,20 @@
 
 This port runs the original [Huly Platform v0.7.426](https://github.com/hcengineering/platform/tree/v0.7.426) in a Dopame window. The front end, account service, transactor, workspace worker and collaborator come from Huly; they are not reimplementations of the tracker, document editor or chat.
 
+## Build and install
+
+If you downloaded the Actions artifact, extract it into a permanent directory on the Linux target. From the directory containing `package.json`, `web/` and `backend/`, run `acdev install`. Keep that directory: acdev links a prebuilt package rather than rebuilding it. Open **Huly** in the Dopame desktop.
+
+To build from source, install Bun 1.4.5, acdev 0.1.3, Docker, Go, Python 3, Git and the standard Unix build utilities. From the repository:
+
+```sh
+bun install --frozen-lockfile
+bun run package:linux
+acdev install
+```
+
+The packaging command extracts pinned upstream release images and stages the native programs. After this step, `acdev install` registers Huly with the local Dopame desktop. Docker and Go are build tools: neither is needed to start the installed application. GitHub Actions also uploads the complete generated `.acde/` package.
+
 ## Site requirements
 
 The installation target is Linux x86-64. Provide Redpanda (Kafka protocol) and Elasticsearch on site. For local services the default addresses are `127.0.0.1:9092` and `http://127.0.0.1:9200`. To use other addresses, place a `site.json` in the Huly app's data directory (`ACDE_APP_DATA`) before opening Huly:
@@ -26,7 +40,3 @@ PostgreSQL replaces CockroachDB; PostgreSQL, MinIO and the Huly services are app
 ## License
 
 Huly Platform and the migration code are under the [Eclipse Public License 2.0](LICENSE). The packaged third-party programs retain their respective licenses.
-
-## Build
-
-Use Bun 1.4.5 and acdev 0.1.3. After `bun install --frozen-lockfile`, run `bun run package:linux` to assemble the upstream runtime and build the installable `.acde/` directory. The build uses Docker to extract pinned upstream release images; the installed app does not use Docker. Building also requires Go for MinIO and the native tools used by the packaging scripts. A plain `acdev build` by itself does not fetch the native payload.
