@@ -41,6 +41,12 @@ test('site.json endpoints, validated override, stable installation-scoped Kafka 
   assert.equal(envs.fulltext.QUEUE_CONFIG, envs.transactor.QUEUE_CONFIG)
   assert.ok(envs.fulltext.ELASTIC_INDEX_NAME.endsWith(settings.credentials.installationId))
   assert.equal(envs.kvs.HULY_BIND_HOST, '127.0.0.1')
+  assert.equal(envs.pulse.HULY_BIND_HOST, '127.0.0.1')
+  assert.equal(envs.pulse.HULY_BIND_PORT, String(ports.pulse))
+  assert.equal(envs.pulse.HULY_TOKEN_SECRET, settings.credentials.appSecret)
+  assert.equal(envs.pulse.HULY_BACKEND, 'memory')
+  assert.equal(envs.transactor.PULSE_URL, services.pulse)
+  assert.equal(envs.front.PULSE_URL, 'http://acde.local/_pulse')
 })
 
 test('Node service binds only loopback, cannot inherit ACDE channel; stop releases port', async t => {

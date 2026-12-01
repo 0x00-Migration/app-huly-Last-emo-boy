@@ -37,6 +37,11 @@
     "rekoni": {
       "repository": "hardcoreeng/rekoni-service",
       "digest": "sha256:625613fc0e49edcc7da9e51df31913807802c81ba5cf9301bc65e94cfad173b8"
+    },
+    "pulse": {
+      "repository": "hardcoreeng/service_hulypulse",
+      "version": "0.4.2",
+      "digest": "sha256:5e424cb357042d57c84b7eec235cc598b83d1e4a103b1d1db1a7ebeb791892d3"
     }
   }
 }

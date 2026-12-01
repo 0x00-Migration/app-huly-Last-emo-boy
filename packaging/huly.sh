@@ -9,7 +9,7 @@ if [[ -e "$stage/huly" ]]; then echo "Refusing to overwrite $stage/huly" >&2; ex
 tmp=$(mktemp -d "$stage/.huly.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 root=$tmp/huly
-mkdir -p "$root/bin" "$root/services/kvs" "$root/licenses"
+mkdir -p "$root/bin" "$root/licenses"
 cp "$here/huly-images.json" "$root/provenance.json"
 cp "$here/huly-EPL-2.0.txt" "$root/licenses/LICENSE-huly"
 cp "$here/huly-NOTICES" "$root/licenses/NOTICE"
@@ -23,11 +23,12 @@ PY
 while read -r name image <&3; do
   echo "Staging official Huly component: $name" >&2
   run=(docker run --rm -i --network none --platform linux/amd64 --entrypoint sh "$image")
-  if [[ "$name" == kvs ]]; then
-    "${run[@]}" -c 'tar -C /usr/local/bin -cf - hulykvs' | tar -xf - -C "$root/bin"
-    continue
-  fi
   mkdir -p "$root/services/$name"
+  case "$name" in
+    kvs|pulse)
+      "${run[@]}" -c 'tar -C /usr/local/bin -cf - "$1"' sh "huly$name" | tar -xf - -C "$root/bin"
+      continue ;;
+  esac
   # Each service's image WORKDIR contains its actual entrypoint, production dependencies,
   # and (as appropriate) model.json, initialization scripts or the complete web client.
   # .map files describe the bundle for debuggers; the matching source is linked in NOTICE.
@@ -49,12 +50,13 @@ root = Path(sys.argv[1]); services = json.loads((root/'provenance.json').read_te
 launch = {}
 for name in services:
     cwd = 'huly/services/' + name
-    command = 'huly/bin/hulykvs' if name == 'kvs' else ('huly/rekoni/start' if name == 'rekoni' else 'huly/bin/node')
-    args = [] if name == 'kvs' else (['--expose-gc', 'bundle.js'] if name == 'fulltext' else ['bundle.js'])
+    native = name in ('kvs', 'pulse')
+    command = 'huly/bin/huly' + name if native else ('huly/rekoni/start' if name == 'rekoni' else 'huly/bin/node')
+    args = [] if native else (['--expose-gc', 'bundle.js'] if name == 'fulltext' else ['bundle.js'])
     program = root.parent / command
     if not program.is_file() or not os.access(program, os.X_OK):
         sys.exit(f"Missing executable for {name}: {program}")
-    launch[name] = dict(command=command, args=args, cwd=cwd, env={'NODE_ENV': 'production'} if name != 'kvs' else {})
+    launch[name] = dict(command=command, args=args, cwd=cwd, env={'NODE_ENV': 'production'} if not native else {})
 (root/'launch.json').write_text(json.dumps(launch, indent=2)+'\n')
 PY
 mv "$root" "$stage/huly"

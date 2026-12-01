@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export const serviceNames = ['stats', 'rekoni', 'kvs', 'account', 'transactor', 'fulltext', 'collaborator', 'workspace', 'front']
+export const serviceNames = ['stats', 'rekoni', 'kvs', 'pulse', 'account', 'transactor', 'fulltext', 'collaborator', 'workspace', 'front']
 export const portNames = ['postgres', 'minio', 'minioConsole', ...serviceNames.filter(s => s !== 'workspace')]
 export const localUrl = port => 'http://127.0.0.1:' + port
 
@@ -62,14 +62,15 @@ export function serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, pu
       stats: { PORT: String(ports.stats), SERVER_SECRET: secret },
       rekoni: { PORT: String(ports.rekoni), SECRET: secret },
       kvs: { HULY_BIND_HOST: '127.0.0.1', HULY_BIND_PORT: String(ports.kvs), HULY_DB_CONNECTION: dbUrl, HULY_TOKEN_SECRET: secret },
+      pulse: { HULY_BIND_HOST: '127.0.0.1', HULY_BIND_PORT: String(ports.pulse), HULY_TOKEN_SECRET: secret, HULY_BACKEND: 'memory', HULY_HEARTBEAT_TIMEOUT: '60' },
       account: { ...core, ACCOUNT_PORT: String(ports.account), TRANSACTOR_URL: transactorPair, FRONT_URL: external, MODEL_ENABLED: '*' },
-      transactor: { ...core, SERVER_PORT: String(ports.transactor), FRONT_URL: external, FULLTEXT_URL: services.fulltext, LAST_NAME_FIRST: 'true' },
+      transactor: { ...core, SERVER_PORT: String(ports.transactor), FRONT_URL: external, FULLTEXT_URL: services.fulltext, PULSE_URL: services.pulse, LAST_NAME_FIRST: 'true' },
       collaborator: { ...commonStore, SECRET: secret, COLLABORATOR_PORT: String(ports.collaborator), ACCOUNTS_URL: accountInternal },
       fulltext: { ...core, PORT: String(ports.fulltext), FULLTEXT_DB_URL: site.elasticsearchUrl, ELASTIC_INDEX_NAME: 'huly_' + scope, REKONI_URL: services.rekoni },
       workspace: { ...core, ACCOUNTS_DB_URL: dbUrl, TRANSACTOR_URL: transactorPair, FULLTEXT_URL: services.fulltext, MODEL_ENABLED: '*' },
       front: { ...commonStore, SERVER_PORT: String(ports.front), SERVER_SECRET: secret, ACCOUNTS_URL: external + '/_accounts',
         ACCOUNTS_URL_INTERNAL: accountInternal, STATS_URL: external + '/_stats', UPLOAD_URL: '/files', BRANDING_URL: external + '/branding.json',
-        COLLABORATOR_URL: ws + '/_collaborator', REKONI_URL: external + '/_rekoni',
+        COLLABORATOR_URL: ws + '/_collaborator', PULSE_URL: external + '/_pulse', REKONI_URL: external + '/_rekoni',
         GMAIL_URL: '', CALENDAR_URL: '', TELEGRAM_URL: '', DISABLED_FEATURES: 'auto-translate,mailboxes',
         ELASTIC_URL: site.elasticsearchUrl, TITLE: 'Huly', DEFAULT_LANGUAGE: 'en', LAST_NAME_FIRST: 'true' }
     }

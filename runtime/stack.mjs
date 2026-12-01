@@ -51,11 +51,11 @@ export async function startStack(options) {
     const begin = async name => {
       const entry = manifest[name]
       const env = { ...entry.env, ...envs[name] }
-      if (name !== 'kvs') env.NODE_OPTIONS = '--require=' + JSON.stringify(preload)
+      if (!['kvs', 'pulse'].includes(name)) env.NODE_OPTIONS = '--require=' + JSON.stringify(preload)
       await launch(name, resolve(payloadDir, entry.command), entry.args, { cwd: resolve(payloadDir, entry.cwd), env })
       if (ports[name]) await waitForPort(name, ports[name])
     }
-    await Promise.all(['stats', 'rekoni', 'kvs'].map(begin))
+    await Promise.all(['stats', 'rekoni', 'kvs', 'pulse'].map(begin))
     await begin('account')
     await Promise.all(['transactor', 'fulltext', 'collaborator'].map(begin))
     await begin('workspace') // upstream worker polls the internal accounts API, and has no TCP listener
