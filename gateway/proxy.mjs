@@ -102,7 +102,7 @@ function startupPage(state) {
   const waiting = state.phase === 'starting'
   const message = String(state.message).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Huly</title>
+<title>Huly</title><script type="module" src="/huly-window.mjs"></script>
 <style>:root{color-scheme:light dark}body{margin:0;padding:clamp(24px,8vw,96px);font:16px/1.55 system-ui,sans-serif}main{max-width:38rem}small{color:#82757b}h1{font-size:30px;letter-spacing:-.03em}p{overflow-wrap:anywhere}</style>
 <main><small>Huly · Dopame</small><h1>${waiting ? 'Starting your workspace' : 'Huly could not start'}</h1><p>${message}</p>
 ${waiting ? '' : '<p>After correcting the problem, close all Huly windows and reopen the app.</p>'}</main>
