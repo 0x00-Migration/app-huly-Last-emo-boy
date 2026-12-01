@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { activationSockets, demandProcesses } from './activation.mjs'
+import { activationSockets, demandProcesses, optionalService } from './activation.mjs'
 import { watchWorkspaces, workspaceObserver } from './workspace-demand.mjs'
 import { startData } from './data.mjs'
 import { installation, portNames, readSite, serviceEnvs, serviceNames } from './stack-config.mjs'
@@ -69,8 +69,11 @@ export async function startStack(options) {
         env.NODE_OPTIONS = '--require=' + JSON.stringify(preload)
         args = ['--max-old-space-size=' + heapMiB[name], '--max-semi-space-size=1', '--optimize-for-size', '--v8-pool-size=1', ...args]
       }
-      await launch(name, resolve(payloadDir, entry.command), args, { cwd: resolve(payloadDir, entry.cwd), env })
-      if (ports[name]) await waitForPort(name, ports[name])
+      const onFailure = optionalService(name, options.activateFront) ? error => {
+        demand.lost(name)
+        console.warn('Huly optional service:', error.message)
+      } : undefined
+      await group.start(name, resolve(payloadDir, entry.command), args, { cwd:resolve(payloadDir, entry.cwd), env, onFailure }, ports[name])
     }
     const demand = demandProcesses(begin, group.retire)
     sockets = await activationSockets({ ports, demand, signal, fail, activateFront: options.activateFront })

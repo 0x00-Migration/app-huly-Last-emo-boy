@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createConnection, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -84,4 +84,56 @@ if (process.platform === 'linux') test('Linux kills the managed service if just 
     await delay(50)
   }
   assert.ok(closed, 'child listener survived the supervisor')
+})
+
+test('one failed cold start is isolated, cleans its child, and a new request can start the service', {timeout:10000}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'huly-recovery-'))
+  const ctrl = new AbortController(), signal = ctrl.signal
+  const group = await processGroup(dir,signal,e => ctrl.abort(e))
+  const ports = await allocatePorts(['account','front','stats','rekoni','collaborator','fulltext'],signal)
+  const echo = "require('node:net').createServer(s=>s.on('error',()=>{}).pipe(s)).listen(+process.argv[1],'127.0.0.1')"
+  const errors = []
+  let attempts = 0
+  const demand = demandProcesses(async name => {
+    const first = ++attempts === 1
+    const program = first ? "require('fs').writeFileSync('cold-pid',String(process.pid));setInterval(()=>{},1000)" : "require('fs').writeFileSync('front-pid',String(process.pid));"+echo
+    await group.start(name,process.execPath,['-e',program,String(ports[name])],{
+      cwd:dir, onFailure:e => { errors.push(e); demand.lost(name) }
+    },ports[name],first ? 600 : 3500)
+  }, group.retire)
+  const activation = await activationSockets({ports,demand,signal,activateFront:true,fail:e => ctrl.abort(e)})
+  t.after(async () => { ctrl.abort();await activation.stop();await group.stop();await rm(dir,{recursive:true,force:true}) })
+  await group.start('account',process.execPath,['-e',echo,String(ports.account)],{cwd:dir},ports.account)
+  const live = createConnection(ports.account,'127.0.0.1')
+  t.after(() => live.destroy())
+  const exchange = async (peer,word) => {
+    const response=once(peer,'data',{signal:AbortSignal.timeout(3500)})
+    peer.write(word);assert.equal((await response)[0].toString(),word)
+  }
+  await exchange(live,'session-before')
+  const failCold = async () => {
+    const peer=createConnection(activation.serviceSockets.front)
+    // A real peer closing without response makes node:http return ECONNRESET/502 at the gateway.
+    peer.on('error',()=>{})
+    const ended=once(peer,'close')
+    peer.write('request')
+    try { await ended } catch(e) { if (e.code !== 'ECONNRESET') throw e }
+  }
+  await Promise.all([failCold(), failCold()])
+  assert.equal(errors.length,1);assert.match(errors[0].message,/did not become ready/)
+  assert.equal(attempts,1);assert.equal(signal.aborted,false)
+  const neverReady=Number(await readFile(join(dir,'cold-pid'),'utf8'))
+  assert.throws(()=>process.kill(neverReady,0),{code:'ESRCH'})
+  await exchange(live,'session-after-failure')
+  const repaired=createConnection(activation.serviceSockets.front)
+  try { await exchange(repaired,'recovered');assert.equal(attempts,2) } finally {repaired.destroy()}
+  await exchange(live,'session-after-recovery')
+  process.kill(Number(await readFile(join(dir,'front-pid'),'utf8')), 'SIGKILL')
+  const deadline=Date.now()+2000
+  while(errors.length<2 && Date.now()<deadline) await delay(20)
+  assert.equal(errors.length,2);assert.match(errors[1].message,/front stopped/)
+  assert.equal(signal.aborted,false)
+  const restarted=createConnection(activation.serviceSockets.front)
+  try { await exchange(restarted,'after crash');assert.equal(attempts,3) } finally {restarted.destroy()}
+  await exchange(live,'same-session-after-crash')
 })

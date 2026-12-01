@@ -1,7 +1,7 @@
 import { parentBound } from './parent-bound.mjs'
 import { installSiteRoutes } from './site-network.mjs'
 import { spawn, execFile } from 'node:child_process'
-import { open, mkdir, writeFile } from 'node:fs/promises'
+import { open, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -64,6 +64,20 @@ export function connect(port, signal) {
   })
 }
 
+// One observation on a slow cold start. Inspect only the managed PID and intended port,
+// never its environment, command arguments, URLs, or client request bytes.
+async function reportDelayedFront(pid, port, elapsedMs, refused) {
+  const stat = await readFile('/proc/'+pid+'/stat','utf8').catch(() => '')
+  const tcp = await readFile('/proc/self/net/tcp','utf8').catch(() => '')
+  const end = stat.lastIndexOf(')'), fields = stat.slice(end + 2).split(' ')
+  const target = '0100007F:'+port.toString(16).padStart(4,'0').toUpperCase()
+  const listening = tcp.split('\n').some(row => { const col = row.trim().split(/\s+/); return col[1] === target && col[3] === '0A' })
+  console.warn('Huly delayed front start:', JSON.stringify({pid,port,elapsedMs,refused,
+    program:end === -1 ? null : stat.slice(stat.indexOf('(')+1,end),state:fields[0] || null,
+    cpuTicks:stat ? Number(fields[11])+Number(fields[12]) : null,
+    majorFaults:stat ? Number(fields[9]) : null,listening:tcp ? listening : null}))
+}
+
 export async function processGroup(dataDir, signal, fail) {
   const logDir = join(dataDir, 'logs')
   await mkdir(logDir, { recursive: true, mode: 0o700 })
@@ -72,7 +86,7 @@ export async function processGroup(dataDir, signal, fail) {
   let closing = false
   let stopping
 
-  async function launch(name, command, args, { cwd, env = {} }) {
+  async function launch(name, command, args, { cwd, env = {}, onFailure }) {
     signal.throwIfAborted()
     if (closing || children.has(name)) throw new Error('Cannot start Huly service ' + name)
     const log = await open(join(logDir, name + '.log'), 'a', 0o600)
@@ -83,30 +97,46 @@ export async function processGroup(dataDir, signal, fail) {
       // SIGINT is PostgreSQL's fast clean shutdown; other services cannot linger behind their JS signal handlers.
       const [cmd, argv] = parentBound(command, args, name === 'postgres' ? 'INT' : 'KILL')
       child = spawn(cmd, argv, { detached: true, cwd, env: { ...cleanEnv(), ...env }, stdio: ['ignore', log.fd, log.fd] })
-      const exit = new Promise(resolve => {
+      const item = { child }
+      item.exit = new Promise(resolve => {
         const ended = error => {
+          if (item.error) return
+          item.error = error
           resolve()
-          if (!closing && !signal.aborted && !retiring.has(name)) fail(error)
+          if (!closing && !signal.aborted && !retiring.has(name)) {
+            if (onFailure) {
+              if (children.get(name) === item) children.delete(name)
+              onFailure(error)
+            } else fail(error)
+          }
         }
         child.once('error', e => ended(new Error('Cannot start Huly ' + name + ': ' + (e.code || e.message))))
         child.once('exit', (code, sig) => ended(new Error('Huly ' + name + ' stopped (' + (sig ?? 'exit ' + code) + '). See ' + name + '.log in the application data folder.')))
       })
-      children.set(name, { child, exit })
+      children.set(name, item)
     } finally { await log.close() }
     return child
   }
 
   async function waitForPort(name, port, timeoutMs = 120000) {
-    const end = Date.now() + timeoutMs
-    for (;;) {
-      signal.throwIfAborted()
-      try { await connect(port, signal); return } catch (err) {
+    const started = Date.now(), end = started + timeoutMs, item = children.get(name)
+    let retries = 0
+    const timer = name === 'front' && process.platform === 'linux' && setTimeout(async () => {
+      if (item) await reportDelayedFront(item.child.pid, port, Date.now()-started, retries)
+    }, 8000)
+    try {
+      for (;;) {
         signal.throwIfAborted()
-        if (err.code !== 'ECONNREFUSED') throw err
+        if (item?.error) throw item.error
+        try { await connect(port, signal); return } catch (err) {
+          signal.throwIfAborted()
+          if (err.code !== 'ECONNREFUSED') throw err
+          retries++
+        }
+        if (Date.now() >= end) throw new Error('Huly ' + name + ' did not become ready. See ' + name + '.log in the application data folder.')
+        await delay(150, undefined, { signal })
       }
-      if (Date.now() >= end) throw new Error('Huly ' + name + ' did not become ready. See ' + name + '.log in the application data folder.')
-      await delay(150, undefined, { signal })
-    }
+    } finally { if (timer) clearTimeout(timer) }
   }
 
   function send(child, sig) {
@@ -140,5 +170,21 @@ export async function processGroup(dataDir, signal, fail) {
       await group.exit
     } finally { children.delete(name); retiring.delete(name) }
   }
-  return { launch, waitForPort, stop, retire }
+  async function start(name, command, args, options, port, timeoutMs) {
+    let exited
+    const { onFailure } = options
+    try {
+      await launch(name, command, args, onFailure ? {...options, onFailure: error => { exited = error; onFailure(error) }} : options)
+      if (exited) throw exited
+      if (port) await waitForPort(name, port, timeoutMs)
+      if (exited) throw exited
+    } catch (error) {
+      if (onFailure && !signal.aborted && !exited) {
+        await retire(name)
+        onFailure(error)
+      }
+      throw error
+    }
+  }
+  return { launch, waitForPort, stop, retire, start }
 }
