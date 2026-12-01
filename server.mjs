@@ -25,7 +25,7 @@ function workspace({ dataDir, cacheDir }) {
         const payloadDir = await ensurePayload({ dataDir: cacheDir })
         lifetime.signal.throwIfAborted()
         state.message = 'Starting PostgreSQL, object storage and the Huly workspace services.'
-        liveStack = await startStack({ dataDir, payloadDir, publicOrigin, signal: lifetime.signal, onFailure: failed })
+        liveStack = await startStack({ dataDir, payloadDir, publicOrigin, activateFront: true, signal: lifetime.signal, onFailure: failed })
         if (state.phase !== 'failed') state = { phase: 'ready', services: liveStack.services, serviceSockets: liveStack.serviceSockets }
       })().catch(failed).finally(ready.resolve)
     },
