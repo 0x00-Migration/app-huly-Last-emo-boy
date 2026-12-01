@@ -41,11 +41,16 @@ function upstreamRequest(req, services, publicOrigin, upgrade = false) {
   return request({ hostname: target.hostname, port: target.port, method: req.method, path, headers })
 }
 
+function isDocument(req) {
+  return (req.method === 'GET' || req.method === 'HEAD') &&
+    ((req.headers.accept ?? '').includes('text/html') || req.url.split('?')[0] === '/')
+}
+
 function streamHttp(req, res, state, publicOrigin) {
   if (state.phase !== 'ready') {
     const waiting = state.phase === 'starting'
-    const page = (req.headers.accept ?? '').includes('text/html') || req.url === '/'
-    res.writeHead(page && waiting ? 200 : 503, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json',
+    const page = isDocument(req)
+    res.writeHead(503, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json',
       'cache-control': 'no-store', ...(waiting ? { 'retry-after': '3' } : {}) })
     return res.end(page ? startupPage(state) : JSON.stringify({ status: state.phase, message: state.message }))
   }
@@ -99,12 +104,17 @@ function startupPage(state) {
 <style>:root{color-scheme:light dark}body{margin:0;padding:clamp(24px,8vw,96px);font:16px/1.55 system-ui,sans-serif}main{max-width:38rem}small{color:#82757b}h1{font-size:30px;letter-spacing:-.03em}p{overflow-wrap:anywhere}</style>
 <main><small>Huly · Dopame</small><h1>${waiting ? 'Starting your workspace' : 'Huly could not start'}</h1><p>${message}</p>
 ${waiting ? '' : '<p>After correcting the problem, close all Huly windows and reopen the app.</p>'}</main>
-${waiting ? '<script>setTimeout(() => location.reload(), 2500)</script>' : ''}</html>`
+</html>`
 }
 
-export function createGateway(getState, origin) {
+export function createGateway(getState, origin, booted) {
   const publicOrigin = new URL(origin)
-  const server = createServer((req, res) => streamHttp(req, res, getState(), publicOrigin))
+  const server = createServer(async (req, res) => {
+    // A navigation in the only Dopame window may tear down its backend. Keep the
+    // original document request alive; the first page delivered is Huly itself.
+    if (getState().phase === 'starting' && isDocument(req)) await booted
+    if (!res.destroyed) streamHttp(req, res, getState(), publicOrigin)
+  })
   server.on('upgrade', (req, socket, head) => upgradeHttp(req, socket, head, getState(), publicOrigin))
   return server
 }

@@ -15,10 +15,6 @@ function failed(error) {
   console.error('Huly startup:', error.message)
 }
 
-const gateway = createGateway(() => state, publicOrigin)
-// acdev redirects this backend listener into this application's private socket.
-gateway.listen(Number(process.env.PORT || 3000), '127.0.0.1')
-
 const boot = (async () => {
   if (!dataDir) throw new Error('The runtime did not supply ACDE_APP_DATA. Launch Huly from Dopame.')
   const payloadDir = await ensurePayload({ dataDir })
@@ -28,6 +24,10 @@ const boot = (async () => {
   if (stopping) { await liveStack.stop(); return }
   if (state.phase !== 'failed') state = { phase: 'ready', services: liveStack.services }
 })().catch(failed)
+
+const gateway = createGateway(() => state, publicOrigin, boot)
+// acdev redirects this backend listener into this application's private socket.
+gateway.listen(Number(process.env.PORT || 3000), '127.0.0.1')
 
 async function shutdown() {
   if (stopping) return

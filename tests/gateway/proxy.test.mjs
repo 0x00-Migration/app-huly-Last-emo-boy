@@ -61,20 +61,34 @@ test('a collaborative client negotiates a real WebSocket and receives its first 
   socket.close()
 })
 
-test('startup and on-site failures are distinct from a ready Huly session', async t => {
+test('first navigation waits for Huly, without reloading the only app window', async t => {
   let state = { phase: 'starting', message: 'Starting the services' }
-  const host = await listen(t, createGateway(() => state, 'http://acde.local'))
-  const loading = await fetch(host)
-  assert.equal(loading.status, 200)
-  assert.equal(loading.headers.get('retry-after'), '3')
-  assert.match(await loading.text(), /setTimeout\(\(\) => location\.reload\(\)/)
+  const { promise: booted, resolve: ready } = Promise.withResolvers()
+  const { promise: waiting, resolve: arrived } = Promise.withResolvers()
+  const upstream = await listen(t, createServer((_req, res) => res.end('<title>Real upstream</title>')))
+  const host = await listen(t, createGateway(() => { arrived(); return state }, 'http://acde.local', booted))
+  const firstNavigation = fetch(host)
+  await waiting
   const api = await fetch(host + '/_accounts')
   assert.equal(api.status, 503)
   assert.equal((await api.json()).status, 'starting')
+  state = { phase: 'ready', services: { front: upstream } }
+  ready()
+  const doc = await firstNavigation
+  assert.equal(doc.status, 200)
+  assert.equal(await doc.text(), '<title>Real upstream</title>')
+})
+
+test('failed startup returns a diagnostic on the original navigation', async t => {
+  let state = { phase: 'starting', message: 'Starting' }
+  const { promise: booted, resolve: ready } = Promise.withResolvers()
+  const { promise: waiting, resolve: arrived } = Promise.withResolvers()
+  const host = await listen(t, createGateway(() => { arrived(); return state }, 'http://acde.local', booted))
+  const initial = fetch(host)
+  await waiting
   state = { phase: 'failed', message: 'Redpanda at <localhost> did not answer' }
-  const unavailable = await fetch(host)
-  const page = await unavailable.text()
+  ready()
+  const unavailable = await initial
   assert.equal(unavailable.status, 503)
-  assert.match(page, /&lt;localhost&gt;/)
-  assert.doesNotMatch(page, /setTimeout\(\(\) => location\.reload\(\)/)
+  assert.match(await unavailable.text(), /&lt;localhost&gt;/)
 })
