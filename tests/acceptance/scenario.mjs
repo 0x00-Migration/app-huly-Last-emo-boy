@@ -21,6 +21,10 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   const teamspace = 'Editorial ' + id
   const message = 'Testing the release in ' + id
   const tracker = app.locator('button[id$="TrackerApplication"]')
+  const openNavigator = async (item) => {
+    if (!await item.isVisible()) await app.locator('[id="app-workbench:string:ShowMenu"]').click()
+    await expect(item).toBeVisible()
+  }
 
   // Navigate using Huly's real routes, without seeding login cookies or state.
   const go = (window, relative) =>
@@ -56,7 +60,9 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   console.log('PASS 1: signed up and entered a freshly provisioned workspace')
 
   await tracker.click()
-  await app.locator('.hulyNavGroup-header').filter({ hasText: 'Projects' }).first().hover()
+  const projectsHeader = app.getByRole('button', { name: 'Your projects', exact: true })
+  await openNavigator(projectsHeader)
+  await projectsHeader.hover()
   await app.locator('#tree-projects').click()
   await app.locator('#project-title input').fill(project)
   await app.locator('form[id="tracker:string:NewProject"] button[type="submit"]').click()
@@ -69,15 +75,17 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
     await selectSpace(form, project)
     await form.locator('input[type="text"]').fill(title)
     await form.locator('div.tiptap').fill(description)
+    // The live board renders groups with cards. Put one issue in each of two
+    // statuses so the target column exists even in an empty workspace.
+    await form.locator('#status-editor button').click()
+    await app.locator('div.popup').getByText(title === issue ? 'Backlog' : 'Todo', { exact: true }).click()
     await form.getByRole('button', { name: 'Create issue', exact: true }).click()
     await expect(form).toBeHidden()
   }
   await app.locator('label[data-view*="Board"]').click()
   const card = app.locator('.card-container[draggable="true"]').filter({ hasText: issue })
-  const column = (name) => app.locator('.panel-container').filter({ has: app.getByText(name, { exact: true }) })
   await expect(card).toBeVisible()
-  const destination = (await column('In Progress').locator('.card-container').filter({ hasText: issue }).count())
-    ? column('Done') : column('In Progress')
+  const destination = app.locator('.panel-container').filter({ has: app.getByText('Todo', { exact: true }) })
   await expect(destination.locator('.card-container').filter({ hasText: issue })).toHaveCount(0)
   await card.dragTo(destination)
   await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible()
@@ -88,7 +96,9 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   console.log('PASS 2: created a project and two issues, dragged one card and retained its new status')
 
   await app.locator('button[id$="document:string:DocumentApplication"]').click()
-  await app.locator('button.hulyNavGroup-header').filter({ hasText: 'Teamspaces' }).hover()
+  const teamspacesHeader = app.getByRole('button', { name: 'Teamspaces', exact: true }).first()
+  await openNavigator(teamspacesHeader)
+  await teamspacesHeader.hover()
   await app.locator('#tree-teamspaces').click()
   const newSpace = app.locator('form[id="document:string:NewTeamspace"]')
   await newSpace.locator('#teamspace-title input').fill(teamspace)
@@ -121,7 +131,9 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   console.log('PASS 3: edits propagated both ways between native windows and survived reload')
 
   await app.locator('button[id$="ApplicationLabelChunter"]').click()
-  await app.locator('div.antiPanel-navigator').getByRole('button', { name: 'general', exact: true }).click()
+  const general = app.locator('div.antiPanel-navigator').getByRole('button', { name: 'general', exact: true })
+  await openNavigator(general)
+  await general.click()
   const chatInput = app.locator('div.text-editor-view')
   await expect(chatInput).toBeEditable()
   await go(other, await route(app))
