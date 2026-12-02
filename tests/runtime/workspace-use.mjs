@@ -144,3 +144,18 @@ export async function exerciseWorkspace({stack, login, selected, signal, setPhas
     console.log('Collaborator stored/read issue markup; Huly search returned', identifier+'-1', 'by its unique text.')
   } finally { close() }
 }
+
+export async function checkSampleAttachment(stack, workspace, signal) {
+  const {call, close} = await client(stack.services.transactor.replace(/^http/,'ws') + '/' + workspace.token + '?sessionId=' + randomUUID(), signal)
+  try {
+    await call('hello',[])
+    const found = await call('findAll',['attachment:class:Attachment',{name:'create-document.gif'},{limit:1}])
+    const [attachment] = Array.isArray(found) ? found : found.docs ?? found.value
+    assert.ok(attachment?.file, 'Demo importer must preserve the original tutorial GIF')
+    const file = await frontGet(stack,'/files?file='+encodeURIComponent(attachment.file),{authorization:'Bearer '+workspace.token})
+    assert.equal(file.status,200)
+    assert.equal(file.body.length,attachment.size)
+    assert.match(file.body.subarray(0,6).toString(),/^GIF8[79]a$/)
+    console.log('Second workspace opened with its original tutorial attachment:',file.body.length,'bytes')
+  } finally { close() }
+}

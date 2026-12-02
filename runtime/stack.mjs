@@ -57,6 +57,9 @@ export async function startStack(options) {
     const { envs, services } = serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, publicOrigin })
     const observe = workspaceObserver(queryStatus, signal)
     const begin = async name => {
+      // A second workspace can otherwise import large demo files alongside a
+      // 160+ MiB idle indexer in the same capped Dopame window.
+      if (name === 'workspace' && options.activateFront) await sockets.restIdleIndex()
       // The UI can request collaboration/search immediately after the worker publishes "active",
       // before the next monitor poll. Reclaim the finished migration process before loading another bundle.
       if (['collaborator', 'fulltext', 'stats', 'rekoni'].includes(name) && demand.active('workspace')) {

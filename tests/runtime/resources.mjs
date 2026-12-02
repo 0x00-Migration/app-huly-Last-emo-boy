@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { frontGet } from './front-client.mjs'
-import { exerciseWorkspace } from './workspace-use.mjs'
+import { exerciseWorkspace, checkSampleAttachment } from './workspace-use.mjs'
 import { startStack } from '../../runtime/stack.mjs'
 // Run inside an unprivileged Linux x86_64 container, with the extracted package and its
 // profile on disk. The two command-line paths are the payload root and a disposable data root.
@@ -46,6 +46,20 @@ async function rpc(method,params,token) {
  if(body.error || !response.ok)throw new Error(method + ' failed ' + JSON.stringify(body.error??{status:response.status}))
  return body.result
 }
+async function waitForWorkspace(token) {
+ let status, last
+ const limit=Date.now()+240000
+ while(Date.now()<limit) {
+   const result=await rpc('getWorkspaceInfo',{},token)
+   status=result.status??result
+   const state=status.mode + ':' + status.processingProgress
+   if (last!==state) console.log('Workspace worker:',state)
+   last=state
+   if(status.mode==='active')break
+   await delay(750,undefined,{signal:c.signal})
+ }
+ assert.equal(status.mode,'active')
+}
 try {
  phase='front-open'
  const page = await frontGet(stack,'/')
@@ -58,18 +72,7 @@ try {
  const workspace=await rpc('createWorkspace',{workspaceName:'Smoke workspace '+marker,configuration:{withDemoContent:false}},account.token)
  assert.equal(workspace.endpoint,'ws://acde.local/_transactor')
  console.log('Authentic account created and workspace queued')
- let status, last
- const limit=Date.now()+240000
- while(Date.now()<limit) {
-   const result=await rpc('getWorkspaceInfo',{},workspace.token)
-   status=result.status??result
-   const state=status.mode + ':' + status.processingProgress
-   if (last!==state) console.log('Workspace worker:',state)
-   last=state
-   if(status.mode==='active')break
-   await delay(750,undefined,{signal:c.signal})
- }
- assert.equal(status.mode,'active')
+ await waitForWorkspace(workspace.token)
  phase='workspace-open'
  const login=await rpc('login',{email,password})
  assert.equal(login.account,account.account)
@@ -78,6 +81,13 @@ try {
  assert.equal(selected.endpoint,'ws://acde.local/_transactor')
  console.log('Authenticated account re-login and selectWorkspace succeeded')
  await exerciseWorkspace({stack, login, selected, signal:c.signal, setPhase:p => {phase = p}})
+ // This path starts with an active workspace and an indexer which has served real searches.
+ phase='second-workspace-demo'
+ const otherAccount=await rpc('signUp',{email:'demo-'+email,password,firstName:'Sample',lastName:'Tester'})
+ const sampleWorkspace=await rpc('createWorkspace',{workspaceName:'Demo workspace '+marker,configuration:{withDemoContent:true}},otherAccount.token)
+ await waitForWorkspace(sampleWorkspace.token)
+ const demo=await rpc('selectWorkspace',{workspaceUrl:sampleWorkspace.workspaceUrl,kind:'external',externalRegions:[]},otherAccount.token)
+ await checkSampleAttachment(stack,demo,c.signal)
  await sample()
 }finally{phase='stop';await stack.stop();clearInterval(sampler)}
 const finalEvents=counters(await cgroup('memory.events'))

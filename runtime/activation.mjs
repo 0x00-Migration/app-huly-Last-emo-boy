@@ -38,7 +38,7 @@ const idleMs = { stats: 10000, rekoni: 10000, collaborator: 65000, fulltext: nul
 export async function activationSockets({ ports, demand, signal, fail, activateFront = false }) {
   const dir = await mkdtemp(join(tmpdir(), 'huly-app-'))
   const serviceSockets = {}, routes = {}, servers = [], peers = new Set(), timers = new Set()
-  let stopping
+  let stopping, restIdleIndex
   function stop() {
     if (stopping) return stopping
     signal.removeEventListener('abort', stop)
@@ -55,6 +55,10 @@ export async function activationSockets({ ports, demand, signal, fail, activateF
     for (const [name, idleTime] of Object.entries(activateFront ? { ...idleMs, front: 5000 } : idleMs)) {
       signal.throwIfAborted()
       let count = 0, idle
+      // Only the background Kafka consumer may yield its memory during workspace
+      // import. Never drop a live search stream. A new connection queues a wake
+      // behind retirement and the workspace monitor resumes indexing on completion.
+      if (name === 'fulltext') restIdleIndex = () => count === 0 ? demand.rest(name) : undefined
       const path = join(dir, name + '.sock')
       const server = createServer({ pauseOnConnect: true }, async client => {
         count++; peers.add(client)
@@ -89,6 +93,6 @@ export async function activationSockets({ ports, demand, signal, fail, activateF
       serviceSockets[name] = path
       routes['127.0.0.1:' + ports[name]] = path
     }
-    return { serviceSockets, routes, stop }
+    return { serviceSockets, routes, restIdleIndex, stop }
   } catch (error) { await stop(); throw error }
 }

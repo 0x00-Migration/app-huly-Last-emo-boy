@@ -137,3 +137,27 @@ test('one failed cold start is isolated, cleans its child, and a new request can
   try { await exchange(restarted,'after crash');assert.equal(attempts,3) } finally {restarted.destroy()}
   await exchange(live,'same-session-after-crash')
 })
+
+test('workspace import yields the idle indexer but not a live search; the next search reopens it', async t => {
+  const controller = new AbortController(), { signal } = controller
+  const ports = await allocatePorts(['stats','rekoni','collaborator','fulltext'], signal)
+  const changes = []
+  const demand = demandProcesses(async name => changes.push('start '+name), async name => changes.push('stop '+name))
+  const service = createServer(peer => peer.on('error', () => {}).pipe(peer))
+  service.listen(ports.fulltext, '127.0.0.1'); await once(service,'listening')
+  const activation = await activationSockets({ports, signal, demand, fail:e => controller.abort(e)})
+  t.after(async () => { controller.abort(); await activation.stop(); service.close() })
+  const connect = () => createConnection(activation.serviceSockets.fulltext)
+  const ask = async peer => {
+    const response = once(peer, 'data', {signal:AbortSignal.timeout(3000)})
+    peer.write('find the issue')
+    assert.equal((await response)[0].toString(), 'find the issue')
+  }
+  await demand.wake('fulltext')
+  await activation.restIdleIndex()
+  assert.equal(demand.active('fulltext'), false)
+  const search = connect()
+  try { await ask(search); await activation.restIdleIndex(); await ask(search) }
+  finally { search.destroy() }
+  assert.deepEqual(changes, ['start fulltext','stop fulltext','start fulltext'])
+})
