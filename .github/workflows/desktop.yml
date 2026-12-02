@@ -24,6 +24,11 @@ jobs:
       ACDEV_VM_MEMORY: 8G
       ACDEV_VM_CPUS: 4
     steps:
+      - name: Install QEMU before granting the runner access to its KVM device
+        if: inputs.package_run_id != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
       - name: Prove this standard runner can create an x86 KVM and reach the official ISO
         shell: bash
         run: |
@@ -73,8 +78,6 @@ jobs:
           HULY_TEST_KAFKA_ADVERTISED_HOST: 10.77.0.2
           HULY_TEST_KAFKA_ADVERTISED_PORT: 19092
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
           curl -fsSL https://pkgs.dopame.ai/acdev/install.sh | sh -s -- --version 0.1.3 --no-modify-path
           echo "$HOME/.acdev/bin" >>"$GITHUB_PATH"
           echo "ACDEV_VM_DIR=$RUNNER_TEMP/desktop-vm" >>"$GITHUB_ENV"
