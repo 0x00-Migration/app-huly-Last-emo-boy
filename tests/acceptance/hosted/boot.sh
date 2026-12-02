@@ -7,7 +7,6 @@ mkdir -p "$pkgs" "$tmp/evidence"
 base=https://pkgs.dopame.ai
 curl --retry 2 -fsSL "$base/agentcomputer/acdes-0.0.11-1-x86_64.pkg.tar.zst" -o "$pkgs/acdes.pkg.tar.zst"
 curl --retry 2 -fsSL "$base/agentcomputer-community/dopame-0.0.10-1-x86_64.pkg.tar.zst" -o "$pkgs/dopame.pkg.tar.zst"
-acdev vm fetch --from-iso
 # Refuse an updated ISO until explicitly tested against the target OS release.
 grep -qx 'dopameos-20261122T062717Z-x86_64.from-iso.qcow2' "$ACDEV_VM_DIR/images/latest"
 acdev vm start --headless --no-gl --share "$tmp/share" --resolution 1440x900 --wait 600
