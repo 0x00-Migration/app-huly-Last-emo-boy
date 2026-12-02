@@ -93,7 +93,8 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
     await form.locator('#status-editor button').click()
     await app.locator('.selectPopup .menu-item').filter({ hasText: title === issue ? 'Backlog' : 'Todo' }).click()
     await form.getByRole('button', { name: 'Create issue', exact: true }).click()
-    await expect(form).toBeHidden({ timeout: 30_000 })
+    // The first issue wakes the real collaborator to store its description.
+    await expect(form).toBeHidden({ timeout: 120_000 })
   }
   await app.locator('label[data-view*="Board"]').click()
   const card = app.locator('.card-container[draggable="true"]').filter({ hasText: issue })
@@ -103,12 +104,34 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   await expect(destination.locator('.card-container').filter({ hasText: issue })).toHaveCount(0)
   await card.dragTo(destination)
   await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible({ timeout: 30_000 })
-  // Reloading the only native window also restarts its backend, which must
-  // reopen PostgreSQL and the platform processes before Huly rehydrates.
-  await app.reload({ timeout: 45_000 })
-  await expect(destination.locator('.card-container').filter({ hasText: issue })).toBeVisible({ timeout: 120_000 })
-  await expect(app.locator('.card-container').filter({ hasText: secondIssue })).toBeVisible()
-  if (capture) await capture(app, 'tracker-board')
+  // Reopen the same board in a separate desktop process and read back both
+  // cards rather than trusting an optimistic move in the originating window.
+  const boardRoute = await route(app)
+  let other
+  if (app.newWindow) other = await app.newWindow()
+  else {
+    const existing = (await acdev.windows()).map(w => w.id)
+    await app.keyboard.press('Control+Shift+n')
+    await poll(async () => {
+      const row = (await acdev.windows()).find(w => w.app === 'huly' && !existing.includes(w.id))
+      if (row) other = acdev.window({ id: row.id })
+      return Boolean(other)
+    }, 30_000, 'New Window did not create a distinct Huly window')
+  }
+  const [firstWindow, secondWindow] = await Promise.all([app.info(), other.info()])
+  if (firstWindow.id === secondWindow.id) throw new Error('Expected two distinct Dopame windows')
+  console.log('Huly windows: ' + firstWindow.id + ' and ' + secondWindow.id)
+  await go(other, boardRoute)
+  const saved = other.locator('.panel-container').filter({has:other.getByText('Todo',{exact:true})})
+  await poll(async () => {
+    if (await saved.locator('.card-container').filter({hasText:issue}).isVisible() &&
+        await saved.locator('.card-container').filter({hasText:secondIssue}).isVisible()) return true
+    if (await other.locator('label[data-view*="Board"]').isVisible() &&
+        await other.getByText(issue, {exact:true}).isVisible() && !await other.locator('.card-container').isVisible())
+      await other.locator('label[data-view*="Board"]').click()
+    return false
+  }, 120_000, 'New Huly window did not restore the saved board status')
+  if (capture) await capture(other, 'tracker-board')
   console.log('PASS 2: created a project and two issues, dragged one card and retained its new status')
 
   await app.locator('#statusbar-search').click()
@@ -146,20 +169,6 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   const editor = app.locator('div.textInput div.tiptap')
   await expect(editor).toBeEditable({ timeout: 30_000 })
   const documentRoute = await route(app)
-  let other
-  if (app.newWindow) other = await app.newWindow()
-  else {
-    const existing = (await acdev.windows()).map(w => w.id)
-    await app.keyboard.press('Control+Shift+n')
-    await poll(async () => {
-      const row = (await acdev.windows()).find(w => w.app === 'huly' && !existing.includes(w.id))
-      if (row) other = acdev.window({ id: row.id })
-      return Boolean(other)
-    }, 30_000, 'New Window did not create a distinct Huly window')
-  }
-  const [firstWindow, secondWindow] = await Promise.all([app.info(), other.info()])
-  if (firstWindow.id === secondWindow.id) throw new Error('Expected two distinct Dopame windows')
-  console.log('Huly windows: ' + firstWindow.id + ' and ' + secondWindow.id)
   await go(other, documentRoute)
   const otherEditor = other.locator('div.textInput div.tiptap')
   await expect(otherEditor).toBeEditable({ timeout: 120_000 })

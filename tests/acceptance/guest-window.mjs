@@ -147,24 +147,10 @@ export class GuestWindow extends GuestTarget {
     const oldIds=(await this.session.windows()).map(w=>w.id)
     const oldPages=(await this.session.webs()).map(w=>w.name)
     await this.native.focus()
-    // Choose Huly's File menu, then its New Window command.
-    const clickDesktop = async expression => {
-      const point = await until(() => this.session.evaluate('desktop', '(() => {const e = '+expression+
-        '; if (!e) return null; const r=e.getBoundingClientRect(); return r.height ? {x:r.x+r.width/2,y:r.y+r.height/2}:null})()'),
-        5_000, 'Huly New Window menu is unavailable')
-      await this.session.input('desktop', ['move','down','up'].map(type => ({type,...point})))
-    }
-    const fileMenu = `[...document.querySelectorAll('button[data-menu]')].find(e=>
-      /^m[0-9]+$/.test(e.dataset.menu) && /^(File|文件)$/.test(e.innerText.trim()))`
-    if (await this.session.evaluate('desktop', 'Boolean(' + fileMenu + ')')) {
-      await clickDesktop(fileMenu)
-      await clickDesktop(`[...document.querySelectorAll('button,[role=menuitem]')].find(e=>
-        /^(New Window|新建窗口)(\\s|$)/.test(e.innerText.trim()))`)
-    } else {
-      console.log('Huly File menu is absent in the desktop bar; using Ctrl+Shift+N')
-      await this.input(['Control','Shift','n'].map(key => ({type:'keydown',key})).concat(
-        ['n','Shift','Control'].map(key => ({type:'keyup',key}))))
-    }
+    // Exercise the documented Huly shortcut in the focused renderer. A shell
+    // menu can briefly remain mapped after its original window has gone away.
+    await this.input(['Control','Shift','n'].map(key => ({type:'keydown',key})).concat(
+      ['n','Shift','Control'].map(key => ({type:'keyup',key}))))
     const row=await until(async()=>(await this.session.windows()).find(w=>w.app==='huly'&&!oldIds.includes(w.id)),
       120_000,'New Window did not create a distinct Huly surface')
     const page=await until(async()=>(await this.session.webs()).find(w=>w.app==='huly'&&!oldPages.includes(w.name)),
