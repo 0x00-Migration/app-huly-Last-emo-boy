@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { readFile } from 'node:fs/promises'
 
 // Mirror the pinned account service's getPendingWorkspace modes without claiming work.
 // Only upstream's workspace service changes state or runs migrations.
@@ -45,7 +46,31 @@ export function workspaceObserver(queryStatus, signal) {
   return () => inFlight ??= read().finally(() => { inFlight = undefined })
 }
 
-export async function watchWorkspaces({ observe, demand, signal, restIdleIndex, startingInteractive }) {
+// The native renderer and backend share the desktop's 1 GiB window scope. Its
+// anonymous pages cannot be reclaimed like the upstream bundle's file cache.
+// Inspect only our own parent window; standalone acdev/CLI stacks are unchanged.
+export function rendererHeadroom(read = () => readFile('/proc/'+process.ppid+'/status','utf8')) {
+  let constrained = false
+  return async () => {
+    let status
+    try { status = await read() }
+    catch (error) {
+      if (['ENOENT','EACCES','ENOTDIR','EPERM'].includes(error.code)) return false
+      throw error
+    }
+    if (!/^Name:\s+acdes$/m.test(status)) return false
+    const match = /^RssAnon:\s+(\d+) kB$/m.exec(status)
+    if (!match) return false
+    const anonMiB = Number(match[1]) / 1024
+    // At 564 MiB the renderer plus account, transactor and index hit memory.max.
+    // Leave room for a cold collaborator and avoid toggling near the threshold.
+    const next = anonMiB >= (constrained ? 352 : 416)
+    if (next !== constrained) console.info('Huly background index:', next ? 'yielding to native window' : 'resuming', Math.round(anonMiB)+' MiB renderer')
+    return constrained = next
+  }
+}
+
+export async function watchWorkspaces({ observe, demand, signal, restIdleIndex, yieldBackground }) {
   while (!signal.aborted) {
     const { active, pending } = await observe()
     if (pending) {
@@ -56,7 +81,7 @@ export async function watchWorkspaces({ observe, demand, signal, restIdleIndex, 
     } else {
       await demand.rest('workspace')
       if (active) {
-        if (startingInteractive?.()) await restIdleIndex()
+        if (await yieldBackground?.()) await restIdleIndex()
         else await demand.wake('fulltext')
       }
     }

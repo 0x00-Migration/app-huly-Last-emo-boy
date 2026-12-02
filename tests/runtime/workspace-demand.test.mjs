@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { workspaceObserver, watchWorkspaces } from '../../runtime/workspace-demand.mjs'
+import { rendererHeadroom, workspaceObserver, watchWorkspaces } from '../../runtime/workspace-demand.mjs'
 
 const timeout = () => Error('psql exited 2: psql: error: connection to server at "127.0.0.1", port 30200 failed: timeout expired')
 
@@ -66,6 +66,18 @@ test('background index resumes after the real interactive service becomes ready'
   let warming = true
   const demand = {rest:async () => {}, wake:async name => { events.push(name); controller.abort() }}
   await assert.rejects(watchWorkspaces({observe:async () => ({active:true,pending:false}),demand,signal:controller.signal,
-    startingInteractive:() => warming,restIdleIndex:async () => { events.push('cold service'); warming = false }}),{name:'AbortError'})
+    yieldBackground:async () => warming,restIdleIndex:async () => { events.push('cold service'); warming = false }}),{name:'AbortError'})
   assert.deepEqual(events,['cold service','fulltext'])
+})
+
+test('only the owning native renderer can pause background indexing, and recovery has headroom', async () => {
+  let name = 'acdes', mib = 380
+  const probe = rendererHeadroom(async () => 'Name:\t'+name+'\nRssAnon:\t'+(mib*1024)+' kB\n')
+  assert.equal(await probe(),false)
+  mib=564; assert.equal(await probe(),true)
+  mib=380; assert.equal(await probe(),true)
+  mib=330; assert.equal(await probe(),false)
+  name='node'; mib=600; assert.equal(await probe(),false)
+  const absent = rendererHeadroom(async () => { throw Object.assign(Error('no proc'),{code:'ENOENT'}) })
+  assert.equal(await absent(),false)
 })

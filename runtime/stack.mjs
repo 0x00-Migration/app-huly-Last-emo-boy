@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { activationSockets, demandProcesses, optionalService } from './activation.mjs'
-import { watchWorkspaces, workspaceObserver } from './workspace-demand.mjs'
+import { rendererHeadroom, watchWorkspaces, workspaceObserver } from './workspace-demand.mjs'
 import { startData } from './data.mjs'
 import { installation, portNames, readSite, serviceEnvs, serviceNames } from './stack-config.mjs'
 import { allocatePorts, processGroup, writeLoopbackPreload } from './stack-process.mjs'
@@ -85,9 +85,10 @@ export async function startStack(options) {
     // API callers historically connect directly to services.front. The desktop gateway
     // opts into the socket transport so only its stateless front can sleep between requests.
     if (!options.activateFront) await begin('front')
+    const rendererNeedsMemory = options.activateFront && process.platform === 'linux' ? rendererHeadroom() : undefined
     watchWorkspaces({ observe, demand, signal,
       restIdleIndex: options.activateFront ? sockets.restIdleIndex : undefined,
-      startingInteractive: () => options.activateFront && (demand.starting('front') || demand.starting('collaborator')) }).catch(error => {
+      yieldBackground: () => options.activateFront && (demand.starting('front') || demand.starting('collaborator') || rendererNeedsMemory?.()) }).catch(error => {
       if (!signal.aborted) fail(new Error('Huly workspace state monitor: ' + error.message))
     })
     signal.throwIfAborted()
