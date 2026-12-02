@@ -45,7 +45,7 @@ export function workspaceObserver(queryStatus, signal) {
   return () => inFlight ??= read().finally(() => { inFlight = undefined })
 }
 
-export async function watchWorkspaces({ observe, demand, signal, restIdleIndex }) {
+export async function watchWorkspaces({ observe, demand, signal, restIdleIndex, startingInteractive }) {
   while (!signal.aborted) {
     const { active, pending } = await observe()
     if (pending) {
@@ -55,7 +55,10 @@ export async function watchWorkspaces({ observe, demand, signal, restIdleIndex }
       await demand.wake('workspace')
     } else {
       await demand.rest('workspace')
-      if (active) await demand.wake('fulltext')
+      if (active) {
+        if (startingInteractive?.()) await restIdleIndex()
+        else await demand.wake('fulltext')
+      }
     }
     await sleep(active && !pending ? 3000 : 1200, undefined, { signal })
   }

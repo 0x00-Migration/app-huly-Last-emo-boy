@@ -161,3 +161,16 @@ test('workspace import yields the idle indexer but not a live search; the next s
   finally { search.destroy() }
   assert.deepEqual(changes, ['start fulltext','stop fulltext','start fulltext'])
 })
+
+test('interactive cold start includes the queued launch and ends on readiness or failure', async () => {
+  const ready = Promise.withResolvers()
+  const demand = demandProcesses(name => name === 'front' ? ready.promise : Promise.reject(Error('cannot start')), async () => {})
+  const first = demand.wake('front')
+  assert.equal(demand.starting('front'), true)
+  ready.resolve(); await first
+  assert.equal(demand.starting('front'), false)
+  const bad = demand.wake('collaborator')
+  assert.equal(demand.starting('collaborator'), true)
+  await assert.rejects(bad,/cannot start/)
+  assert.equal(demand.starting('collaborator'), false)
+})

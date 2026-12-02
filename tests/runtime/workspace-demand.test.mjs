@@ -60,3 +60,12 @@ test('a search which outlives the start of an import is reconsidered once it bec
     restIdleIndex:async () => events.push(inSearch ? 'keep live search' : 'retire idle index')}),{name:'AbortError'})
   assert.deepEqual(events,['keep live search','wake workspace','retire idle index','wake workspace','rest workspace','wake fulltext'])
 })
+
+test('background index resumes after the real interactive service becomes ready', async () => {
+  const controller = new AbortController(), events = []
+  let warming = true
+  const demand = {rest:async () => {}, wake:async name => { events.push(name); controller.abort() }}
+  await assert.rejects(watchWorkspaces({observe:async () => ({active:true,pending:false}),demand,signal:controller.signal,
+    startingInteractive:() => warming,restIdleIndex:async () => { events.push('cold service'); warming = false }}),{name:'AbortError'})
+  assert.deepEqual(events,['cold service','fulltext'])
+})

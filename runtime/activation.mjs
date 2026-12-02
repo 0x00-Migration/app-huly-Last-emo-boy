@@ -27,6 +27,7 @@ export function demandProcesses(begin, retire) {
   }
   return {
     wake:name => change(name,true), rest:name => change(name,false), active:name => states.get(name)?.active === true,
+    starting(name) { const state = states.get(name); return state?.pending?.wanted === true && !state.active },
     lost(name) { const state=states.get(name); if (state) { state.active=false; state.version++ } }
   }
 }

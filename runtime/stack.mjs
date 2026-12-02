@@ -57,6 +57,9 @@ export async function startStack(options) {
     const { envs, services } = serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, publicOrigin })
     const observe = workspaceObserver(queryStatus, signal)
     const begin = async name => {
+      // The cold Node bundles compete with the renderer for page-in memory.
+      // Yield only the background consumer, not an active search connection.
+      if (options.activateFront && (name === 'front' || name === 'collaborator')) await sockets.restIdleIndex()
       // The UI can request collaboration/search immediately after the worker publishes "active",
       // before the next monitor poll. Reclaim the finished migration process before loading another bundle.
       if (['collaborator', 'fulltext', 'stats', 'rekoni'].includes(name) && demand.active('workspace')) {
@@ -82,7 +85,9 @@ export async function startStack(options) {
     // API callers historically connect directly to services.front. The desktop gateway
     // opts into the socket transport so only its stateless front can sleep between requests.
     if (!options.activateFront) await begin('front')
-    watchWorkspaces({ observe, demand, signal, restIdleIndex: options.activateFront ? sockets.restIdleIndex : undefined }).catch(error => {
+    watchWorkspaces({ observe, demand, signal,
+      restIdleIndex: options.activateFront ? sockets.restIdleIndex : undefined,
+      startingInteractive: () => options.activateFront && (demand.starting('front') || demand.starting('collaborator')) }).catch(error => {
       if (!signal.aborted) fail(new Error('Huly workspace state monitor: ' + error.message))
     })
     signal.throwIfAborted()
