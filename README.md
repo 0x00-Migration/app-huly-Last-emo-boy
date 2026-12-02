@@ -33,7 +33,7 @@ The app ships PostgreSQL in place of CockroachDB, MinIO for object storage, and 
 
 ## Exercise the five contest features
 
-1. Create a local account, create a workspace, and enter it.
+1. Create a local account and a workspace. Leave **Create sample projects and demo content** selected. When the workspace opens, go to **Tracker** and look for the sample issue **HULY-1 · Welcome to Huly!**.
 2. In Tracker, create a project with one issue in Backlog and another in Todo. Put a distinctive word in the first issue’s description, not its title. Open the board, drag that issue into Todo, and reload to confirm the change.
 3. Create a document. With Huly focused, press **Ctrl+Shift+N** to open a separate Huly window, then open the same document there. Enter a different sentence in each window; both sentences must reach the other window without a reload.
 4. Open the same channel in both windows. Send a message and a reply from opposite windows. Confirm both arrive live.
