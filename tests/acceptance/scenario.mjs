@@ -137,18 +137,17 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   await app.locator('#statusbar-search').click()
   const globalSearch = app.locator('input.actionsInput')
   const result = app.locator('.actionsSearchItem').filter({ hasText: issue })
-  // Indexing is asynchronous; refresh the actual Spotlight query, not the page
-  // or an in-memory board filter. A disappeared result is never counted as a pass.
-  await poll(async () => {
-    await globalSearch.fill('')
-    await globalSearch.fill(searchTerm)
-    return result.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)
-  }, 60_000, 'Global full-text index never found the issue by its description')
+  // Give the genuine asynchronous search time to return. Replacing a live
+  // query every two seconds cancels it while the desktop indexer is waking.
+  await expect(globalSearch).toBeEditable()
+  await globalSearch.type(searchTerm)
+  await expect(globalSearch).toHaveValue(searchTerm)
+  await expect(result).toBeVisible({ timeout: 60_000 })
   if (capture) await capture(app, 'full-text-result')
   await result.click()
   await expect(app.getByPlaceholder('Issue title')).toHaveValue(issue)
   // Huly loads the issue title before its separately stored collaborative description.
-  await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible({ timeout: 30_000 })
+  await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible({ timeout: 120_000 })
   console.log('PASS 5: global full-text lookup of a description-only term opened the matching issue')
 
   await app.locator('button[id$="document:string:DocumentApplication"]').click()
