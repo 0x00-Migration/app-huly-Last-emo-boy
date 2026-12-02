@@ -45,10 +45,13 @@ export function workspaceObserver(queryStatus, signal) {
   return () => inFlight ??= read().finally(() => { inFlight = undefined })
 }
 
-export async function watchWorkspaces({ observe, demand, signal }) {
+export async function watchWorkspaces({ observe, demand, signal, restIdleIndex }) {
   while (!signal.aborted) {
     const { active, pending } = await observe()
     if (pending) {
+      // The transactor can wake the indexer once more to close the previous
+      // workspace. Check on each sample: an open search stream still wins.
+      await restIdleIndex?.()
       await demand.wake('workspace')
     } else {
       await demand.rest('workspace')

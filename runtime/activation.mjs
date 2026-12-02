@@ -58,7 +58,7 @@ export async function activationSockets({ ports, demand, signal, fail, activateF
       // Only the background Kafka consumer may yield its memory during workspace
       // import. Never drop a live search stream. A new connection queues a wake
       // behind retirement and the workspace monitor resumes indexing on completion.
-      if (name === 'fulltext') restIdleIndex = () => count === 0 ? demand.rest(name) : undefined
+      if (name === 'fulltext') restIdleIndex = () => count === 0 && demand.active(name) ? demand.rest(name) : undefined
       const path = join(dir, name + '.sock')
       const server = createServer({ pauseOnConnect: true }, async client => {
         count++; peers.add(client)

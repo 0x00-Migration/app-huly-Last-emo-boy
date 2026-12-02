@@ -43,3 +43,20 @@ test('schema or authentication failures remain fatal and an aborted retry does n
   await assert.rejects(retrying, {name:'AbortError'})
   assert.equal(count,1)
 })
+
+test('a search which outlives the start of an import is reconsidered once it becomes idle', async () => {
+  const controller = new AbortController(), events = []
+  let n = 0, inSearch = true
+  const observe = async () => ({active:true, pending:++n <= 2})
+  const demand = {
+    rest:async name => events.push('rest '+name),
+    wake:async name => {
+      events.push('wake '+name)
+      if (name === 'workspace') inSearch = false
+      if (name === 'fulltext') controller.abort()
+    }
+  }
+  await assert.rejects(watchWorkspaces({observe,demand,signal:controller.signal,
+    restIdleIndex:async () => events.push(inSearch ? 'keep live search' : 'retire idle index')}),{name:'AbortError'})
+  assert.deepEqual(events,['keep live search','wake workspace','retire idle index','wake workspace','rest workspace','wake fulltext'])
+})

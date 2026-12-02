@@ -57,9 +57,6 @@ export async function startStack(options) {
     const { envs, services } = serviceEnvs({ ports, dbUrl, storageConfig, credentials, site, publicOrigin })
     const observe = workspaceObserver(queryStatus, signal)
     const begin = async name => {
-      // A second workspace can otherwise import large demo files alongside a
-      // 160+ MiB idle indexer in the same capped Dopame window.
-      if (name === 'workspace' && options.activateFront) await sockets.restIdleIndex()
       // The UI can request collaboration/search immediately after the worker publishes "active",
       // before the next monitor poll. Reclaim the finished migration process before loading another bundle.
       if (['collaborator', 'fulltext', 'stats', 'rekoni'].includes(name) && demand.active('workspace')) {
@@ -85,7 +82,7 @@ export async function startStack(options) {
     // API callers historically connect directly to services.front. The desktop gateway
     // opts into the socket transport so only its stateless front can sleep between requests.
     if (!options.activateFront) await begin('front')
-    watchWorkspaces({ observe, demand, signal }).catch(error => {
+    watchWorkspaces({ observe, demand, signal, restIdleIndex: options.activateFront ? sockets.restIdleIndex : undefined }).catch(error => {
       if (!signal.aborted) fail(new Error('Huly workspace state monitor: ' + error.message))
     })
     signal.throwIfAborted()
