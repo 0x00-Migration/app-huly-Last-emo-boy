@@ -39,6 +39,8 @@ The app ships PostgreSQL in place of CockroachDB, MinIO for object storage, and 
 4. Open the same channel in both windows. Send a message and a reply from opposite windows. Confirm both arrive live.
 5. From a channel, open Huly’s global search and enter the word from the issue’s description. Open the result and check its title, description and project.
 
+**AI development tool used for this port:** OpenAI Codex.
+
 ## License
 
 Huly Platform and the migration code are under the [Eclipse Public License 2.0](LICENSE). The packaged third-party programs retain their respective licenses.
