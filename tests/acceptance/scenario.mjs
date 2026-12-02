@@ -124,7 +124,8 @@ export async function exerciseHuly({ app, acdev, expect, capture }) {
   if (capture) await capture(app, 'full-text-result')
   await result.click()
   await expect(app.getByPlaceholder('Issue title')).toHaveValue(issue)
-  await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible()
+  // Huly loads the issue title before its separately stored collaborative description.
+  await expect(app.locator('div.tiptap').filter({ hasText: searchTerm })).toBeVisible({ timeout: 30_000 })
   console.log('PASS 5: global full-text lookup of a description-only term opened the matching issue')
 
   await app.locator('button[id$="document:string:DocumentApplication"]').click()

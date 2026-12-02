@@ -44,6 +44,7 @@ function readDom(steps, op) {
   if (op === 'count') return nodes.length
   const element = nodes.find(visible)
   if (!element) return null
+  if (op === 'focused') return element === document.activeElement
   if (op === 'point') {
     element.scrollIntoView({block:'nearest',inline:'nearest'})
     const box = element.getBoundingClientRect()
@@ -87,7 +88,9 @@ class GuestTarget {
   async click() { const p=await this.point(); return this.win.input(['move','down','up'].map(type=>({type,...p}))) }
   async type(text) { await this.win.input([{type:'text',text}]) }
   async fill(text) {
-    await this.click()
+    // Spotlight focuses its own search box. Clicking again can move focus to
+    // the result list as the popup changes size under a stationary pointer.
+    if (!await this.read('focused')) await this.click()
     await this.win.input([{type:'keydown',key:'Control'},{type:'keydown',key:'a'},{type:'keyup',key:'a'},
       {type:'keyup',key:'Control'},{type:'keydown',key:'Backspace'},{type:'keyup',key:'Backspace'},
       ...(text ? [{type:'text',text}] : [])])
