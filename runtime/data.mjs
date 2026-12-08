@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { access, mkdir, mkdtemp, open, readFile, rename, rm, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { parentBound } from './parent-bound.mjs'
+import { parentBound, systemTool } from './parent-bound.mjs'
 
 function once(command, args, { env, input = '', signal, passwordFd }) {
   signal.throwIfAborted()
@@ -71,7 +71,7 @@ export async function startData({ payloadDir, dataDir, ports, credentials, launc
   if (major !== '16') throw new Error(`Huly requires PostgreSQL 16, but this data directory is version ${major}; migrate it before starting.`)
   // Hold the same inode across windows, in postgres itself. A new postmaster waits for the
   // old one's final checkpoint even when its PID is invisible in the new window's namespace.
-  await launch('postgres', '/usr/bin/flock', ['--no-fork', join(dataDir, 'postgres.lock'),
+  await launch('postgres', systemTool('flock'), ['--no-fork', join(dataDir, 'postgres.lock'),
     bin('postgres'), '-D', cluster, '-h', host, '-p', String(ports.postgres),
     '-c', 'unix_socket_directories=', '-c', 'shared_buffers=16MB'], { cwd: cluster })
   await launch('minio', join(data, 'minio', 'minio'), ['server', objects, '--address', host + ':' + ports.minio,
